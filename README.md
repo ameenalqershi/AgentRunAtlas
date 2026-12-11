@@ -1,4 +1,18 @@
 # AgentRunAtlas
 
-Open-source engineering observability and coordination platform under development.
-This initial repository seed is not a product release. Original project materials are licensed under Apache-2.0.
+Universal Agent Engineering Intelligence Platform.
+
+**Status: planning and foundation; not yet a runnable product.**
+
+AgentRunAtlas aims to observe, understand, coordinate and verify engineering work of authorized AI agents. The first planned release is a local-first, read-only monitor of Claude Code and Codex CLI logs, using C#/.NET 10, SQLite, ASP.NET Core, SignalR and React/TypeScript. No paid AI subscription is required for the intended local monitor. No product capabilities have yet been qualified.
+
+- [Architecture draft](ARCHITECTURE.md)
+- [Roadmap](ROADMAP.md)
+- [Master plan and traceability](docs/engineering/master-plan.md)
+
+Project documentation, issue discussions and contributions use English. Arabic task descriptions and planning explanations are maintained in the project Trello board.
+- [Contribution policy](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+- [Reference comparison](docs/research/agenttrail/feature-parity-matrix.md)
+
+AgentTrail is a functional reference, not a dependency of the planned implementation. See [third-party notices](THIRD_PARTY_NOTICES.md). Original project materials are licensed under Apache-2.0.

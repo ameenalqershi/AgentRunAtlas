@@ -1,0 +1,7 @@
+flowchart TD
+ A["Coordination candidate with two authorized agents"] --> B["Exercise leases handoff and limited approvals"]
+ B --> C{"All coordination safety and concurrency gates pass?"}
+ C -->|Yes| D["Publish authorized coordination capabilities"]
+ C -->|No| E["Block unsafe side effect or stale lease"]
+ D --> F["Audit receipts and cancellation behavior"]
+ E --> G["Keep incomplete or blocked with evidence"]

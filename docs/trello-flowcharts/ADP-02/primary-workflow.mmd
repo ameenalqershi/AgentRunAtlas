@@ -1,0 +1,7 @@
+flowchart TD
+ A["Approved Codex rollout JSONL"] --> B["Resolve session metadata and parent IDs across files"]
+ B --> C{"Supported record and valid scope?"}
+ C -->|Yes| D["Emit tool result patch or turn event"]
+ C -->|No| E["Record unsupported record without fabricated status"]
+ D --> F["Resume cursor across days and restart"]
+ E --> G["Keep incomplete or blocked with evidence"]

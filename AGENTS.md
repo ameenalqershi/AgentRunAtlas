@@ -1,0 +1,4 @@
+# Engineering agent instructions
+Work only in authorized repositories and approved task scope. Read ARCHITECTURE.md and the acceptance card before changing files. C#/.NET 10 for backend and engineering tools; React/TypeScript for web UI. No Python product toolchain. Do not use real user prompts, secrets or private logs in fixtures.
+Use stable task IDs, logical commits, isolated branches and reproducible tests. Record file/line/commit evidence. Distinguish reported, observed, inferred, verified and unknown. Never mark a task complete from your own claim or from upstream tests alone.
+Do not overwrite unrelated changes, merge failing required checks, or present self-review as independent. Maintain checkpoint with scope, SHA, evidence, failures and next safe action. Follow docs/engineering/quality-gates.md and SECURITY.md.

@@ -1,0 +1,12 @@
+flowchart TD
+ A[Task acceptance rule and target SHA] --> B[Collect CI test and review receipts]
+ B --> C{Receipt scope SHA and integrity valid?}
+ C -->|No| U[Unknown or invalid evidence]
+ C -->|Yes| D{Required check failed?}
+ D -->|Yes| F[Failed]
+ D -->|No| E{All required checks and independent review?}
+ E -->|No| B1[Blocked or incomplete]
+ E -->|Yes| G[Verified for exact SHA]
+ G --> H{Revision changed?}
+ H -->|Yes| A
+ H -->|No| I[Eligible for authorized closure]

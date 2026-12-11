@@ -1,0 +1,7 @@
+flowchart TD
+ A["Proposed limited action and scope"] --> B["Evaluate policy expiration and approval requirement"]
+ B --> C{"Explicit approval and action allowlisted?"}
+ C -->|Yes| D["Execute only approved action and capture receipt"]
+ C -->|No| E["Deny or cancel without external side effect"]
+ D --> F["Record audit and prevent approval replay"]
+ E --> G["Keep incomplete or blocked with evidence"]

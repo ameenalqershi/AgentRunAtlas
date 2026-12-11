@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized PLAN.md revision"] --> B["Parse IDs statuses dependencies links and ownership globs"]
+ B --> C{"No duplicate missing or cyclic dependency IDs?"}
+ C -->|Yes| D["Build declared plan graph"]
+ C -->|No| E["Return validation diagnostics and retain last valid view"]
+ D --> F["Publish stale or current plan state"]
+ E --> G["Keep incomplete or blocked with evidence"]

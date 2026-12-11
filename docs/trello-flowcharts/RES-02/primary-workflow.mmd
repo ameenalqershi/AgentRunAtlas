@@ -1,0 +1,7 @@
+flowchart TD
+ A["Isolated reference SHA and fixtures"] --> B["Run upstream suite and smoke"]
+ B --> C{"Expected checks passed at pinned SHA?"}
+ C -->|Yes| D["Save raw log and scenario evidence"]
+ C -->|No| E["Record failure and qualification gap"]
+ D --> F["Run bounded benchmark separately"]
+ E --> G["Keep incomplete or blocked with evidence"]

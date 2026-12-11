@@ -1,0 +1,12 @@
+flowchart TD
+ A[Untrusted provider event] --> B{Approved project and source?}
+ B -->|No| X[Reject sanitized diagnostic]
+ B -->|Yes| C{Size and schema valid?}
+ C -->|No| X
+ C -->|Yes| D[Allowlist and redact]
+ D --> E{Scoped identity valid?}
+ E -->|No| X
+ E -->|Yes| F[(Local event store)]
+ F --> G{Authorized reader and project scope?}
+ G -->|No| Y[403 no disclosure]
+ G -->|Yes| H[Escaped DTO and UI]

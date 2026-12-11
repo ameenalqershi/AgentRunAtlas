@@ -1,0 +1,7 @@
+flowchart TD
+ A["Pinned upstream feature matrix and product SHA"] --> B["Collect acceptance and independent runtime receipts"]
+ B --> C{"Every required reference feature verified?"}
+ C -->|Yes| D["Calculate qualified parity and document exclusions"]
+ C -->|No| E["Keep unverified rows open and block release"]
+ D --> F["Issue exact SHA parity report"]
+ E --> G["Keep incomplete or blocked with evidence"]

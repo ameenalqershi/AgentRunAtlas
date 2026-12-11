@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized connector and exact target SHA"] --> B["Request bounded GitHub CI or task metadata"]
+ B --> C{"Token valid and result matches project revision?"}
+ C -->|Yes| D["Normalize verified source receipt"]
+ C -->|No| E["Handle rate limit revoked token or stale evidence"]
+ D --> F["Retry boundedly and preserve source link"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,2 @@
+# Governance
+Project owner: Ameen Alqershi. The owner controls product scope, release approval, maintainer appointments and repository policy. Contributor changes require traceable task scope, a pull request, applicable tests, required CI and independent review. No automatic grant of maintainer privileges. A change requiring a material scope, licensing or security-policy decision must be escalated to the owner. Report security issues privately under SECURITY.md.

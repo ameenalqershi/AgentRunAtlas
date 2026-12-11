@@ -1,0 +1,7 @@
+flowchart TD
+ A["Plan globs Git paths and observed writes"] --> B["Resolve normalized file paths to candidate owners"]
+ B --> C{"Ownership evidence unambiguous?"}
+ C -->|Yes| D["Attach activity to component with provenance"]
+ C -->|No| E["Expose overlap or unknown ownership"]
+ D --> F["Generate handoff candidates without causality claims"]
+ E --> G["Keep incomplete or blocked with evidence"]

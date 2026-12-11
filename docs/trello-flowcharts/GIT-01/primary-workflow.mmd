@@ -1,0 +1,7 @@
+flowchart TD
+ A["Approved repository and worktree"] --> B["Execute bounded read only Git commands without shell"]
+ B --> C{"Git result valid and within project scope?"}
+ C -->|Yes| D["Normalize refs status commits and worktrees"]
+ C -->|No| E["Record unavailable or partial Git evidence"]
+ D --> F["Publish inferred graph and source revision"]
+ E --> G["Keep incomplete or blocked with evidence"]

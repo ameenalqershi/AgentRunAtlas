@@ -1,0 +1,7 @@
+flowchart TD
+ A["Pinned source tree and dependency manifests"] --> B["Inspect copyright licenses issues and open PRs"]
+ B --> C{"Reuse terms and provenance established?"}
+ C -->|Yes| D["Record permitted source and MIT notices"]
+ C -->|No| E["Exclude unclear assets or dependencies"]
+ D --> F["Record unresolved compliance and regressions"]
+ E --> G["Keep incomplete or blocked with evidence"]
