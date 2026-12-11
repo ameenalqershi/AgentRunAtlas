@@ -70,6 +70,9 @@ public sealed class ClaudeJournal : IDisposable
         migration.Commit();
     }
     public AtlasId Generation=>generation;
+    public SessionKey Session=>session;
+    // Opaque owner-bound identity for trusted local consumers, not an access token.
+    public string ReceiptSourceBinding=>binding;
     public long Cursor=>ReadCheckpoint().Offset;
     public ClaudeCheckpoint ReadCheckpoint()
     {
