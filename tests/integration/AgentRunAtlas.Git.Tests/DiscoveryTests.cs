@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using AgentRunAtlas.Graph;
 namespace AgentRunAtlas.Git.Tests;
 
 public sealed class DiscoveryTests : IDisposable
@@ -41,7 +42,7 @@ public sealed class DiscoveryTests : IDisposable
     }
     private Task<GitObservation> Observe()=>new ReadOnlyGit(git).DiscoverAsync(root,project,key);
     private Dictionary<string,string> GitFiles()=>Directory.EnumerateFiles(Path.Combine(root,".git"),"*",SearchOption.AllDirectories)
-        .ToDictionary(p=>Path.GetRelativePath(root,p),p=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))));
+        .ToDictionary(p=>Path.GetRelativePath(root,p),p=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p)))+"|"+File.GetLastWriteTimeUtc(p).Ticks);
     private void AssertNoWrites(Dictionary<string,string> before)
     {
         var after=GitFiles();Assert.Equal(before.OrderBy(x=>x.Key),after.OrderBy(x=>x.Key));
@@ -52,7 +53,7 @@ public sealed class DiscoveryTests : IDisposable
     {
         var before=GitFiles();
         var observed=await Observe();
-        Assert.True(observed.IsUnborn);Assert.Equal("trunk",observed.Branch);Assert.Null(observed.Head);
+        Assert.Equal(project,observed.ProjectId);Assert.True(observed.IsUnborn);Assert.Equal("trunk",observed.Branch);Assert.Null(observed.Head);
         Assert.Empty(observed.Branches);Assert.Single(observed.Worktrees);
         AssertNoWrites(before);
     }
@@ -110,6 +111,82 @@ public sealed class DiscoveryTests : IDisposable
         Assert.Equal(0,observation.ChangedEntries);
         AssertNoWrites(before);
     }
+    [Fact]
+    public async Task ExactHistoryDistinguishesUnmergedAndMergedBranchesAndRemoteRefs()
+    {
+        Commit();
+        string initial=Run("rev-parse","HEAD").Trim();
+        Run("checkout","-b","feature");
+        File.WriteAllText(Path.Combine(root,"feature"),"feature");
+        Run("add","feature");Run("commit","-m","Same subject");
+        string feature=Run("rev-parse","HEAD").Trim();
+        Run("checkout","trunk");
+        File.WriteAllText(Path.Combine(root,"trunk"),"trunk");
+        Run("add","trunk");Run("commit","-m","Same subject");
+        string trunk=Run("rev-parse","HEAD").Trim();
+        Run("update-ref","refs/remotes/origin/feature",feature);
+        var before=GitFiles();
+        var observed=await Observe();
+        Assert.Equal("origin/feature",Assert.Single(observed.RemoteBranches).Name);
+        Assert.Equal(3,observed.History.Commits.Count);
+        var graph=new CommitGraph(observed.History);
+        Assert.Equal(Ancestry.Reachable,graph.IsAncestor(initial,feature));
+        Assert.Equal(Ancestry.NotReachable,graph.IsAncestor(feature,trunk));
+        Assert.Equal(Ancestry.NotReachable,graph.IsAncestor(trunk,feature));
+        AssertNoWrites(before);
+        Run("merge","--no-ff","feature","-m","Synthetic merge");
+        before=GitFiles();
+        observed=await Observe();
+        graph=new CommitGraph(observed.History);
+        Assert.Equal(Ancestry.Reachable,graph.IsAncestor(feature,observed.Head!));
+        Assert.Equal(2,Assert.Single(observed.History.Commits,x=>x.Sha==observed.Head).Parents.Count);
+        AssertNoWrites(before);
+    }
+
+    [Fact]
+    public async Task TruncatedHistoryDoesNotClaimUnmerged()
+    {
+        Commit();string initial=Run("rev-parse","HEAD").Trim();
+        for(int i=0;i<3;i++)
+        {
+            File.AppendAllText(Path.Combine(root,"tracked.txt"),i.ToString());
+            Run("add","tracked.txt");Run("commit","-m","Next");
+        }
+        var observed=await new ReadOnlyGit(git,historyLimit:1).DiscoverAsync(root,project,key);
+        Assert.True(observed.History.Truncated);
+        Assert.Single(observed.History.Commits);
+        Assert.Equal(Ancestry.Unknown,new CommitGraph(observed.History).IsAncestor(initial,observed.Head!));
+    }
+
+    [Fact]
+    public async Task ActualShallowCloneReportsUnknownBeyondBoundary()
+    {
+        Commit();string old=Run("rev-parse","HEAD").Trim();
+        File.AppendAllText(Path.Combine(root,"tracked.txt"),"next");
+        Run("add","tracked.txt");Run("commit","-m","Next");
+        var clone=Path.Combine(basePath,"shallow");
+        Run("clone","--depth","1",new Uri(root+Path.DirectorySeparatorChar).AbsoluteUri,clone);
+        var observation=await new ReadOnlyGit(git).DiscoverAsync(clone,project,key);
+        Assert.True(observation.History.Shallow);
+        Assert.Single(observation.History.Commits);
+        Assert.Equal(Ancestry.Unknown,new CommitGraph(observation.History).IsAncestor(old,observation.Head!));
+    }
+
+    [Fact]
+    public async Task LinkedRootIsRejectedBeforeGitStarts()
+    {
+        Commit();
+        var link=Path.Combine(basePath,"alias");
+        if(OperatingSystem.IsWindows())
+        {
+            using var process=Process.Start(new ProcessStartInfo("cmd.exe",$"/d /c mklink /J \"{link}\" \"{root}\""){UseShellExecute=false})!;
+            process.WaitForExit();Assert.Equal(0,process.ExitCode);
+        }
+        else Directory.CreateSymbolicLink(link,root);
+        try { await Assert.ThrowsAsync<GitDiscoveryException>(()=>new ReadOnlyGit(git).DiscoverAsync(link,project,key)); }
+        finally { Directory.Delete(link); }
+    }
+
     public void Dispose()
     {
         CryptographicOperations.ZeroMemory(key);

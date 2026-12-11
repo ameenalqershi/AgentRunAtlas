@@ -1,13 +1,19 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using AgentRunAtlas.Graph;
 
 namespace AgentRunAtlas.Git;
 
 public sealed record GitBranch(string Name,string Commit);
 public sealed record GitWorktree(string PathId,bool IsCurrent,bool IsBare,bool IsDetached,string? Branch,string? Commit);
 public sealed record GitObservation(string? Branch,string? Head,bool IsUnborn,int ChangedEntries,
-    IReadOnlyList<GitBranch> Branches,IReadOnlyList<GitWorktree> Worktrees);
+    IReadOnlyList<GitBranch> Branches,IReadOnlyList<GitWorktree> Worktrees)
+{
+    public Guid ProjectId { get; init; }
+    public IReadOnlyList<GitBranch> RemoteBranches { get; init; }=[];
+    public CommitGraphSnapshot History { get; init; }=new([],false,false);
+}
 public sealed class GitDiscoveryException(string message):Exception(message);
 
 /// <summary>Metadata-only discovery of an owner-approved, trusted local Git repository.
@@ -18,11 +24,15 @@ public sealed class ReadOnlyGit
     private const int MaxOutput=4*1024*1024;
     private readonly string executable;
     private readonly TimeSpan deadline;
-    public ReadOnlyGit(string trustedExecutable,TimeSpan? timeout=null)
+    private readonly int historyLimit;
+    private readonly SemaphoreSlim slots=new(1,1);
+    public ReadOnlyGit(string trustedExecutable,TimeSpan? timeout=null,int historyLimit=4000)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(trustedExecutable);
         if(!Path.IsPathFullyQualified(trustedExecutable)) throw new ArgumentException("Absolute trusted Git executable required.");
         executable=trustedExecutable;
+        if(historyLimit is <1 or >20000) throw new ArgumentOutOfRangeException(nameof(historyLimit));
+        this.historyLimit=historyLimit;
         deadline=timeout??TimeSpan.FromSeconds(10);
         if(deadline<=TimeSpan.Zero || deadline>TimeSpan.FromSeconds(30)) throw new ArgumentOutOfRangeException(nameof(timeout));
     }
@@ -36,6 +46,7 @@ public sealed class ReadOnlyGit
         for(var current=new DirectoryInfo(root);current is not null;current=current.Parent)
             if(!current.Exists || (current.Attributes&FileAttributes.ReparsePoint)!=0)
                 throw new GitDiscoveryException("Repository root is missing or linked.");
+        if(!slots.Wait(0)) throw new GitDiscoveryException("Git discovery already active.");
         using var budget=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(deadline);
         var ct=budget.Token;
@@ -46,14 +57,17 @@ public sealed class ReadOnlyGit
             var branch=await Branch(root,ct);
             var head=await Head(root,ct);
             if(branch is null && head is null) throw new GitDiscoveryException("Invalid HEAD.");
-            var refs=await Run(root,["for-each-ref","--format=%(objectname)%00%(refname:short)","refs/heads"],ct);
+            var refs=await Run(root,["for-each-ref","--format=%(objectname)%00%(refname)","refs/heads","refs/remotes"],ct);
             var branches=new List<GitBranch>();
+            var remoteBranches=new List<GitBranch>();
             foreach(var line in refs.Split('\n',StringSplitOptions.RemoveEmptyEntries))
             {
                 var parts=line.TrimEnd('\r').Split('\0');
-                if(parts.Length!=2 || !ValidSha(parts[0]) || parts[1].Length is <1 or >1024 || branches.Count>=4096)
+                if(parts.Length!=2 || !ValidSha(parts[0]) || parts[1].Length is <1 or >1024 || branches.Count+remoteBranches.Count>=4096)
                     throw new GitDiscoveryException("Invalid or excessive branch metadata.");
-                branches.Add(new(parts[1],parts[0]));
+                if(parts[1].StartsWith("refs/heads/",StringComparison.Ordinal)) branches.Add(new(parts[1][11..],parts[0]));
+                else if(parts[1].StartsWith("refs/remotes/",StringComparison.Ordinal)) remoteBranches.Add(new(parts[1][13..],parts[0]));
+                else throw new GitDiscoveryException("Unexpected ref namespace.");
             }
             var raw=await Run(root,["worktree","list","--porcelain","-z"],ct);
             var trees=ParseTrees(raw,root,project,ownerKey.Span);
@@ -65,13 +79,44 @@ public sealed class ReadOnlyGit
                 if(record.Length<4 || record[2]!=' ' || ++changed>100000)
                     throw new GitDiscoveryException("Invalid or excessive status metadata.");
             }
+            var shallow=await Run(root,["rev-parse","--is-shallow-repository"],ct);
+            if(shallow.Trim() is not ("true" or "false")) throw new GitDiscoveryException("Invalid shallow state.");
+            var tips=branches.Concat(remoteBranches).Select(x=>x.Commit).Concat(trees.Where(x=>!x.IsBare).Select(x=>x.Commit))
+                .Append(head).Where(x=>x is not null && x.Any(c=>c!='0')).Distinct(StringComparer.Ordinal).Cast<string>().ToArray();
+            var history=await ReadHistory(root,tips,shallow.Trim()=="true",ct);
+            if(refs!=await Run(root,["for-each-ref","--format=%(objectname)%00%(refname)","refs/heads","refs/remotes"],ct) ||
+                raw!=await Run(root,["worktree","list","--porcelain","-z"],ct))
+                throw new GitDiscoveryException("Refs/worktrees changed during discovery; retry.");
             // Reject detected HEAD races rather than mislabel a mixed observation.
             if(branch!=await Branch(root,ct) || head!=await Head(root,ct))
                 throw new GitDiscoveryException("HEAD changed during discovery; retry.");
-            return new(branch,head,head is null,changed,branches.AsReadOnly(),trees);
+            return new(branch,head,head is null,changed,branches.AsReadOnly(),trees){ProjectId=project,RemoteBranches=remoteBranches.AsReadOnly(),History=history};
         }
         catch(OperationCanceledException) when(!cancellationToken.IsCancellationRequested)
         { throw new GitDiscoveryException("Git observation deadline exceeded."); }
+        finally {slots.Release();}
+    }
+
+    private async Task<CommitGraphSnapshot> ReadHistory(string root,string[] tips,bool shallow,CancellationToken ct)
+    {
+        if(tips.Length==0) return new([],false,shallow);
+        var (code,raw)=await Execute(root,["rev-list","--parents","--max-count="+(historyLimit+1),"--stdin"],ct,
+            string.Join('\n',tips)+"\n");
+        if(code!=0) throw new GitDiscoveryException("History unavailable.");
+        var nodes=new List<CommitNode>();
+        foreach(var line in raw.Split('\n',StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields=line.TrimEnd('\r').Split(' ',StringSplitOptions.RemoveEmptyEntries);
+            if(fields.Length is <1 or >129 || fields.Any(x=>!ValidSha(x))||nodes.Count>historyLimit)
+                throw new GitDiscoveryException("Invalid or excessive history.");
+            nodes.Add(new(fields[0],Array.AsReadOnly(fields[1..])));
+        }
+        var truncated=nodes.Count>historyLimit;
+        if(truncated) nodes.RemoveAt(nodes.Count-1);
+        var snapshot=new CommitGraphSnapshot(nodes.AsReadOnly(),truncated,shallow);
+        try { _=new CommitGraph(snapshot); }
+        catch(ArgumentException) { throw new GitDiscoveryException("Invalid history graph."); }
+        return snapshot;
     }
 
     private async Task<string?> Branch(string root,CancellationToken ct)
@@ -103,6 +148,8 @@ public sealed class ReadOnlyGit
             {
                 if(path is null) continue;
                 if(trees.Count>=1024 || (!bare && sha is null)) throw new GitDiscoveryException("Invalid worktree metadata.");
+                if(!Path.IsPathFullyQualified(path) || path.Length>4096 || (bare && (branch is not null || detached)) || (detached && branch is not null))
+                    throw new GitDiscoveryException("Invalid worktree metadata.");
                 var full=Path.GetFullPath(path);
                 // No stat, opening, traversal or command in unapproved external worktrees.
                 var normalized=OperatingSystem.IsWindows()?full.ToUpperInvariant():full;
@@ -111,10 +158,10 @@ public sealed class ReadOnlyGit
                 path=sha=branch=null;bare=detached=false;
             }
             else if(field.StartsWith("worktree ",StringComparison.Ordinal) && path is null) path=field[9..];
-            else if(field.StartsWith("HEAD ",StringComparison.Ordinal) && path is not null && ValidSha(field[5..])) sha=field[5..];
-            else if(field.StartsWith("branch refs/heads/",StringComparison.Ordinal) && path is not null) branch=field[18..];
-            else if(field=="bare") bare=true;
-            else if(field=="detached") detached=true;
+            else if(field.StartsWith("HEAD ",StringComparison.Ordinal) && path is not null && sha is null && ValidSha(field[5..])) sha=field[5..];
+            else if(field.StartsWith("branch refs/heads/",StringComparison.Ordinal) && path is not null && branch is null && field.Length is >18 and <=1042) branch=field[18..];
+            else if(field=="bare" && path is not null && !bare) bare=true;
+            else if(field=="detached" && path is not null && !detached) detached=true;
             else if(field=="locked" || field=="prunable" || field.StartsWith("locked ",StringComparison.Ordinal) || field.StartsWith("prunable ",StringComparison.Ordinal)) { }
             else throw new GitDiscoveryException("Unrecognized worktree metadata.");
         }
@@ -127,7 +174,7 @@ public sealed class ReadOnlyGit
         if(code!=0) throw new GitDiscoveryException("Read-only Git command failed.");
         return value;
     }
-    private async Task<(int Code,string Text)> Execute(string root,string[] args,CancellationToken ct)
+    private async Task<(int Code,string Text)> Execute(string root,string[] args,CancellationToken ct,string? input=null)
     {
         ct.ThrowIfCancellationRequested();
         var start=new ProcessStartInfo(executable){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
@@ -147,7 +194,6 @@ public sealed class ReadOnlyGit
         using var process=new Process{StartInfo=start};
         try { if(!process.Start()) throw new GitDiscoveryException("Git unavailable."); }
         catch(System.ComponentModel.Win32Exception) { throw new GitDiscoveryException("Git unavailable."); }
-        process.StandardInput.Close();
         using var cancel=ct.Register(()=>{try{if(!process.HasExited)process.Kill(true);}catch(InvalidOperationException){}});
         var stdout=ReadBounded(process.StandardOutput.BaseStream,MaxOutput,ct);
         var stderr=ReadBounded(process.StandardError.BaseStream,64*1024,ct);
@@ -155,9 +201,14 @@ public sealed class ReadOnlyGit
         void Abort(Task task){if(task.IsFaulted){try{if(!process.HasExited)process.Kill(true);}catch(InvalidOperationException){}}}
         _=stdout.ContinueWith(Abort,CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
         _=stderr.ContinueWith(Abort,CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+        async Task SendInput()
+        {
+            try { if(input is not null) await process.StandardInput.WriteAsync(input.AsMemory(),ct); }
+            finally { process.StandardInput.Close(); }
+        }
         try
         {
-            await Task.WhenAll(stdout,stderr,process.WaitForExitAsync(ct));
+            await Task.WhenAll(stdout,stderr,SendInput(),process.WaitForExitAsync(ct));
             return (process.ExitCode,new UTF8Encoding(false,true).GetString(await stdout));
         }
         catch(DecoderFallbackException) { throw new GitDiscoveryException("Unsupported non-UTF8 Git metadata."); }
