@@ -57,3 +57,18 @@ functional acceptance, not an unconditional 100% coverage target.
 Linux Release 81/81 including real process termination immediately before/after
 gap commit, legacy schema migration, wrong kind/replay, authenticated discard
 flag mutation, rollback and quota. Fresh platform CI required.
+
+## Durable metadata receipt retrieval
+
+ReadCommitted(offset, limit, through) reads complete authenticated receipts in a
+SQLite read transaction, with a pinned high watermark, at most 64 records and
+a 4 MiB serialized payload budget. An effect group remains intact. It does not
+require access to the source transcript, and rejects missing, noncontiguous or
+altered receipts within the requested page, invalid boundaries and wrong scope
+keys. It is a trusted in-process read API, not a public endpoint or a claim of
+full-history integrity against rollback of the database and key together.
+Consumers must atomically apply a whole receipt with their own durable offset;
+repeated delivery is permitted. Common normalized EVT-01 projection and
+production consumer acknowledgement are not implemented by this method.
+Local 85/85 cases include post-crash retrieval without source replay, pinned
+pages with another writer, scope/key isolation and tampered/deleted receipts.
