@@ -88,3 +88,30 @@ Local integration 11/11, Claude 85/85. Previous synchronized dependency
 revision 69d986c passed four-runner CI and Claude revision 63aa90f passed 13/13.
 The newest revisions require fresh CI. Common normalized EVT-01 atomic projection
 and durable consumer checkpointing are still open.
+
+## Follow-up: transactional receipt consumer
+
+ClaudeReceiptProjection consumes only authenticated pages from an owner-bound
+ClaudeJournal. A bounded page, complete effect groups, a scoped unique effect-ID
+index and the consumer offset are applied in a single FULL-synchronous SQLite
+transaction. A competing consumer rechecks the checkpoint under the write lock
+and cannot reapply a committed page. Duplicate IDs in different receipts fail
+rather than silently inventing successful work. Empty-effect receipts advance
+the offset without inventing an event. Scope and opaque source binding must
+match; binding is not an authorization token.
+
+This is a typed local projection, not a change to the common EVT-01 v1 event
+contract. It may coexist in the same private SQLite file with the existing
+normalized store; the latter's schema, cursor and coverage remain unchanged.
+No synthetic generic run/turn/tool IDs, public API, external side effects, or
+exactly-once network delivery are claimed. Projection storage is trusted
+owner-provisioned SQLite, not independently authenticated against malicious
+database mutation or rollback; retention and full-history audit remain open.
+
+Linux integration 16/16 (five additional cases): actual consumer child-process
+termination before/after commit, transactional checkpoint failure via SQLite
+trigger, competing consumers plus project/key isolation, and coexistence with
+real normalized EVT storage while preserving the complete two-effect result.
+Locked restore and diff checks passed. ADP-01 9ac61fe provides the trusted local
+source identity. The previous ADP 1c010ff passed 13/13 CI and integration
+e553d5d passed 4/4; fresh exact-head CI required for this revision.

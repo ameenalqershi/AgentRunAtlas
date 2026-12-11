@@ -6,4 +6,5 @@
     <ProjectReference Include="../AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Providers.Claude/AgentRunAtlas.Providers.Claude.csproj" />
   </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="AgentRunAtlas.Eventing.Tests" /></ItemGroup>
 </Project>
