@@ -87,6 +87,42 @@ public sealed class NativeBoundaryTests:IDisposable
     }
 
     [Fact]
+    public void WindowsFailedMetadataCannotReturnAnOtherwiseValidRecord()
+    {
+        var info=new WindowsPinnedRoot.FileInformation{FileAttributes=0x10,VolumeSerialNumber=1};
+        Assert.Equal(1u,WindowsPinnedRoot.RequireFileInformation(true,info,true).VolumeSerialNumber);
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireFileInformation(false,info,true));
+    }
+
+    [Fact]
+    [Trait("Platform","MacNative")]
+    public void DarwinRealHandlesAreDisposedOnInjectedInspectionFailureAndIdentityMismatch()
+    {
+        var canonical=root.StartsWith("/var/",StringComparison.Ordinal)?"/private"+root:root;
+        SafeFileHandle? captured=null;
+        Assert.Throws<UnauthorizedAccessException>(()=>new MacPinnedRoot(canonical,handle=>
+        {
+            captured=handle;
+            Assert.False(handle.IsInvalid);
+            throw new UnauthorizedAccessException("Synthetic root inspection fault");
+        }));
+        Assert.NotNull(captured);Assert.True(captured.IsClosed);
+        File.WriteAllText(Path.Combine(canonical,"fixture"),"fixture");
+        SafeFileHandle? leaf=null;
+        using var pin=new MacPinnedRoot(canonical,handle=>
+        {
+            var info=MacPinnedRoot.Inspect(handle);
+            if((info.Mode&0xf000)==0x4000)return info;
+            leaf=handle;
+            return info with {Inode=info.Inode+1};
+        });
+        Assert.Throws<UnauthorizedAccessException>(()=>pin.OpenRead("fixture"));
+        Assert.NotNull(leaf);Assert.True(leaf.IsClosed);
+        // The root was not closed by a failed leaf admission.
+        Assert.Throws<UnauthorizedAccessException>(()=>pin.OpenRead("fixture"));
+    }
+
+    [Fact]
     [Trait("Platform","MacNative")]
     public void DarwinInvalidDescriptorReturnsNativeError()
     {

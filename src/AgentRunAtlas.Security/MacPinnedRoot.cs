@@ -17,15 +17,19 @@ internal sealed class MacPinnedRoot : IDisposable
     private readonly SafeFileHandle root;
     private readonly uint device;
     private readonly bool modernFlags;
+    private readonly Func<SafeFileHandle,FileInfoNative> inspect;
 
-    public MacPinnedRoot(string path)
+    public MacPinnedRoot(string path):this(path,Inspect){}
+    internal MacPinnedRoot(string path,Func<SafeFileHandle,FileInfoNative> inspect)
     {
+        ArgumentNullException.ThrowIfNull(inspect);
+        this.inspect=inspect;
         RequireSupport(OperatingSystem.IsMacOSVersionAtLeast(15,4),RuntimeInformation.ProcessArchitecture);
         modernFlags=OperatingSystem.IsMacOSVersionAtLeast(26);
         root=Open(AtCwd,path,DirectoryOnly|NoFollowAny|Cloexec);
         try
         {
-            var info=Inspect(root);
+            var info=inspect(root);
             RequireDirectory(info);
             device=info.Device;
         }
@@ -47,7 +51,7 @@ internal sealed class MacPinnedRoot : IDisposable
         var leaf=Open(dir,relative,ReadFlags(modernFlags));
         try
         {
-            var after=Inspect(leaf);
+            var after=inspect(leaf);
             CheckRegular(after,device);
             RequireSameIdentity(before,after);
             return (new FileStream(leaf,FileAccess.Read),new(after.Inode,after.Device,0));

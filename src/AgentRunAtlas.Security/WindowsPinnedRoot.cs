@@ -95,7 +95,12 @@ internal sealed class WindowsPinnedRoot : IDisposable
     internal static FileInformation Inspect(SafeFileHandle handle,bool directory)
     {
         if(GetFileType(handle)!=1)throw Denied();
-        if(!GetFileInformationByHandle(handle,out var info))throw Denied();
+        return RequireFileInformation(GetFileInformationByHandle(handle,out var info),info,directory);
+    }
+
+    internal static FileInformation RequireFileInformation(bool success,FileInformation info,bool directory)
+    {
+        if(!success)throw Denied();
         RequireAttributes(info.FileAttributes,directory);
         return info;
     }
