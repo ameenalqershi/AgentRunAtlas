@@ -109,5 +109,111 @@ public sealed class MonitorTests : IDisposable
         }
     }
 
+
+    [Fact]
+    public async Task LoopRetriesExactPendingBatchBeforeNewSnapshot()
+    {
+        using var monitor=new ProjectFileMonitor(root);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var loop=new MonitorLoop(monitor);
+        WatchRefresh? pending=null;
+        int deliveries=0;
+        var observed=new List<FileActivity>();
+        try
+        {
+            await loop.RunAsync((batch,ct)=>
+            {
+                deliveries++;
+                if(deliveries==1)
+                {
+                    Assert.True(batch.Complete);
+                    File.WriteAllText(Path.Combine(root,"one"),"one");
+                    return ValueTask.FromResult(true);
+                }
+                if(deliveries==2)
+                {
+                    Assert.Equal(new FileActivity("one",FileChangeKind.Created),Assert.Single(batch.Activities));
+                    pending=batch;
+                    File.WriteAllText(Path.Combine(root,"two"),"two");
+                    return ValueTask.FromResult(false);
+                }
+                if(deliveries==3)
+                {
+                    Assert.Same(pending,batch);
+                    observed.AddRange(batch.Activities);
+                    return ValueTask.FromResult(true);
+                }
+                if(batch.Activities.Count!=0)
+                {
+                    observed.AddRange(batch.Activities);
+                    cancel.Cancel();
+                }
+                return ValueTask.FromResult(true);
+            },TimeSpan.FromMilliseconds(25),TimeSpan.FromMilliseconds(100),cancel.Token);
+        }
+        catch(OperationCanceledException) when(cancel.IsCancellationRequested) { }
+        Assert.Equal(new[]{new FileActivity("one",FileChangeKind.Created),new FileActivity("two",FileChangeKind.Created)},observed);
+    }
+
+    [Fact]
+    [Trait("Platform","LinuxNative")]
+    public void ReplacingAuthorizedRootFailsClosedInsteadOfPublishingNewTree()
+    {
+        Assert.True(OperatingSystem.IsLinux());
+        var watched=Path.Combine(root,"watched");
+        var moved=Path.Combine(root,"moved");
+        Directory.CreateDirectory(watched);
+        File.WriteAllText(Path.Combine(watched,"old"),"old");
+        using var monitor=new ProjectFileMonitor(watched);
+        Assert.True(monitor.Refresh().Complete);
+        Directory.Move(watched,moved);
+        Directory.CreateDirectory(watched);
+        File.WriteAllText(Path.Combine(watched,"unauthorized"),"replacement");
+        var failure=monitor.Refresh();
+        Assert.False(failure.Complete);
+        Assert.Empty(failure.Activities);
+        Assert.Equal(0,failure.WatchCount);
+        Directory.Delete(watched,true);
+        Directory.Move(moved,watched);
+        File.WriteAllText(Path.Combine(watched,"new"),"new");
+        var recovered=monitor.Refresh();
+        Assert.True(recovered.Complete);
+        Assert.True(recovered.OverflowRecovery);
+        Assert.Equal(new FileActivity("new",FileChangeKind.Created),Assert.Single(recovered.Activities));
+    }
+
+    [Fact]
+    public void ReplacingChildDirectoryWithLinkDoesNotObserveOutside()
+    {
+        var child=Path.Combine(root,"child");
+        var outside=Directory.CreateTempSubdirectory("ara-replace-").FullName;
+        Directory.CreateDirectory(child);
+        File.WriteAllText(Path.Combine(child,"old"),"old");
+        using var monitor=new ProjectFileMonitor(root);
+        Assert.Equal(2,monitor.Refresh().WatchCount);
+        try
+        {
+            Directory.Delete(child,true);
+            File.WriteAllText(Path.Combine(outside,"private"),"outside");
+            if(OperatingSystem.IsWindows())
+            {
+                using var p=Process.Start(new ProcessStartInfo("cmd.exe",$"/d /c mklink /J \"{child}\" \"{outside}\""){UseShellExecute=false})!;
+                p.WaitForExit(); Assert.Equal(0,p.ExitCode);
+            }
+            else Directory.CreateSymbolicLink(child,outside);
+            var result=monitor.Refresh();
+            Assert.True(result.Complete);
+            Assert.Equal(1,result.WatchCount);
+            Assert.Equal(new FileActivity("child/old",FileChangeKind.Deleted),Assert.Single(result.Activities));
+            File.AppendAllText(Path.Combine(outside,"private"),"change");
+            Assert.Empty(monitor.Refresh().Activities);
+        }
+        finally
+        {
+            if(Directory.Exists(child)) Directory.Delete(child);
+            Directory.Delete(outside,true);
+        }
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }

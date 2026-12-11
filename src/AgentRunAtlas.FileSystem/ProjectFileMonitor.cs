@@ -8,6 +8,8 @@ public sealed class ProjectFileMonitor : IDisposable
     private readonly string root;
     private readonly WatchPolicy policy;
     private readonly MetadataScanner scanner;
+    private readonly LinuxDirectoryIdentity? native;
+    private readonly Dictionary<string,Microsoft.Win32.SafeHandles.SafeFileHandle> pins=new(StringComparer.Ordinal);
     private readonly object gate=new();
     private readonly Dictionary<string,FileSystemWatcher> watchers=new(StringComparer.Ordinal);
     private ProjectSnapshot? prior;
@@ -21,7 +23,8 @@ public sealed class ProjectFileMonitor : IDisposable
         root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(authorizedRoot));
         this.policy=policy??new();
         MetadataScanner.CheckRoot(root);
-        scanner=new(root,this.policy);
+        native=LinuxDirectoryIdentity.Supported?new(root):null;
+        scanner=new(root,this.policy,native);
     }
 
     public bool NeedsRefresh=>Volatile.Read(ref dirty)!=0;
@@ -49,38 +52,40 @@ public sealed class ProjectFileMonitor : IDisposable
                 ReportOverflow();
                 return new(false,WatchCoverage.PollingOnly,0,recovering,[]);
             }
-            if(recovering) ClearWatchers();
-            bool native=true;
+            if(recovering || native is not null) ClearWatchers();
+            bool nativeHints=true;
             try
             {
                 foreach(var key in watchers.Keys.Where(x=>!next.Directories.Contains(x)).ToArray())
-                { watchers[key].Dispose(); watchers.Remove(key); }
+                { watchers[key].Dispose(); watchers.Remove(key); if(pins.Remove(key,out var pin)) pin.Dispose(); }
                 foreach(var relative in next.Directories.OrderBy(x=>x,StringComparer.Ordinal))
                 {
                     if(watchers.ContainsKey(relative)) continue;
                     if(watchers.Count>=policy.DirectoryBudget) throw new IOException("Watch budget exceeded.");
                     var full=relative.Length==0?root:Path.Combine(root,relative.Replace('/',Path.DirectorySeparatorChar));
                     MetadataScanner.CheckRoot(full);
-                    var watcher=new FileSystemWatcher(full)
-                    {
-                        IncludeSubdirectories=false,
-                        NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size,
-                        InternalBufferSize=8192
-                    };
+                    var pinned=native?.PinDirectory(relative);
+                    FileSystemWatcher watcher;
+                    try { watcher=new FileSystemWatcher(pinned is null?full:LinuxDirectoryIdentity.HandlePath(pinned)); }
+                    catch { pinned?.Dispose(); throw; }
                     try
                     {
+                    watcher.IncludeSubdirectories=false;
+                    watcher.NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size;
+                    watcher.InternalBufferSize=8192;
                         watcher.Created+=Hint; watcher.Changed+=Hint; watcher.Deleted+=Hint; watcher.Renamed+=RenameHint;
                         watcher.Error+=ErrorHint;
                         watcher.EnableRaisingEvents=true;
                         watchers.Add(relative,watcher);
+                        if(pinned is not null) pins.Add(relative,pinned);
                     }
-                    catch { watcher.Dispose(); throw; }
+                    catch { watcher.Dispose(); pinned?.Dispose(); throw; }
                 }
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
             {
                 ClearWatchers();
-                native=false;
+                nativeHints=false;
                 Interlocked.Exchange(ref dirty,1);
             }
             // Re-scan after installing hints. A topology change during registration
@@ -112,7 +117,7 @@ public sealed class ProjectFileMonitor : IDisposable
                     if(!next.Files.ContainsKey(path)) activities.Add(new(path,FileChangeKind.Deleted));
             }
             prior=next;
-            return new(true,native?WatchCoverage.NativeHints:WatchCoverage.PollingOnly,watchers.Count,recovering,
+            return new(true,nativeHints?WatchCoverage.NativeHints:WatchCoverage.PollingOnly,watchers.Count,recovering,
                 activities.OrderBy(x=>x.RelativePath,StringComparer.Ordinal).ToArray());
         }
     }
@@ -123,6 +128,8 @@ public sealed class ProjectFileMonitor : IDisposable
     {
         foreach(var watcher in watchers.Values) watcher.Dispose();
         watchers.Clear();
+        foreach(var pin in pins.Values) pin.Dispose();
+        pins.Clear();
     }
     public void Dispose()
     {
@@ -131,6 +138,7 @@ public sealed class ProjectFileMonitor : IDisposable
             if(disposed) return;
             disposed=true;
             ClearWatchers();
+            native?.Dispose();
         }
     }
 }

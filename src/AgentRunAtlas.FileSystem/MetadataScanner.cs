@@ -6,7 +6,7 @@ internal sealed record ProjectSnapshot(Dictionary<string,FileStamp> Files,HashSe
 /// <summary>Bounded metadata-only scanner. A failed or truncated scan is never a complete snapshot.
 /// Portable enumeration cannot prove containment against concurrent hostile rename/mount mutation;
 /// the root and directory topology must be owner-controlled.</summary>
-internal sealed class MetadataScanner(string root,WatchPolicy policy)
+internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirectoryIdentity? native)
 {
     internal static void CheckDirectory(string path)
     {
@@ -24,6 +24,7 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy)
     internal ProjectSnapshot Capture()
     {
         CheckRoot(root);
+        native?.VerifyRoot(root);
         var files=new Dictionary<string,FileStamp>(StringComparer.Ordinal);
         var dirs=new HashSet<string>(StringComparer.Ordinal);
         var queue=new Queue<(string Full,string Relative,int Depth)>();
@@ -32,21 +33,36 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy)
         while(queue.TryDequeue(out var item))
         {
             CheckDirectory(item.Full);
+            using var pinned=native?.PinDirectory(item.Relative);
+            var identity=pinned is null?(LinuxDirectoryIdentity.Identity?)null:LinuxDirectoryIdentity.Identify(pinned);
+            var enumerationPath=pinned is null?item.Full:LinuxDirectoryIdentity.HandlePath(pinned);
             if(!dirs.Add(item.Relative)) throw new IOException("Repeated directory.");
             if(dirs.Count>policy.DirectoryBudget) throw new IOException("Directory budget exceeded.");
-            foreach(var entry in Directory.EnumerateFileSystemEntries(item.Full))
+            foreach(var entry in Directory.EnumerateFileSystemEntries(enumerationPath))
             {
                 if(++examined>policy.EntryBudget) throw new IOException("Entry budget exceeded.");
                 var name=Path.GetFileName(entry);
                 if(policy.Excludes(name)) continue; // before attributes, enumeration or registration
                 var relative=string.IsNullOrEmpty(item.Relative)?name:item.Relative+"/"+name;
+                if(pinned is not null)
+                {
+                    var metadata=LinuxDirectoryIdentity.ReadEntry(pinned,name);
+                    if(metadata.Directory)
+                    {
+                        if(item.Depth>=policy.MaxDepth || dirs.Count+queue.Count>=policy.DirectoryBudget)
+                            throw new IOException("Directory/depth budget exceeded.");
+                        queue.Enqueue((Path.Combine(item.Full,name),relative,item.Depth+1));
+                    }
+                    else if(metadata.File is { } stamp) files.Add(relative,stamp);
+                    continue;
+                }
                 var attributes=File.GetAttributes(entry);
                 if((attributes&FileAttributes.ReparsePoint)!=0) continue;
                 if((attributes&FileAttributes.Directory)!=0)
                 {
                     if(item.Depth>=policy.MaxDepth || dirs.Count+queue.Count>=policy.DirectoryBudget)
                         throw new IOException("Directory/depth budget exceeded.");
-                    queue.Enqueue((entry,relative,item.Depth+1));
+                    queue.Enqueue((Path.Combine(item.Full,name),relative,item.Depth+1));
                 }
                 else
                 {
@@ -55,8 +71,15 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy)
                     files.Add(relative,new(info.Length,info.LastWriteTimeUtc.Ticks,info.CreationTimeUtc.Ticks));
                 }
             }
+            if(pinned is not null)
+            {
+                using var again=native!.PinDirectory(item.Relative);
+                if(LinuxDirectoryIdentity.Identify(again)!=identity)
+                    throw new UnauthorizedAccessException("Directory changed during scan.");
+            }
         }
         CheckRoot(root);
+        native?.VerifyRoot(root);
         return new(files,dirs);
     }
 }
