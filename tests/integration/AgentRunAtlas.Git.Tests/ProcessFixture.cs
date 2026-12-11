@@ -48,6 +48,10 @@ internal static class ProcessFixture
             {
                 if(mode=="protocol-nohead") return 1;
                 if(mode=="protocol-badhead") {Console.WriteLine("not-a-sha");return 0;}
+                if(mode.StartsWith("protocol-invalidhex-",StringComparison.Ordinal))
+                {
+                    Console.WriteLine(new string('a',39)+mode[^1]);return 0;
+                }
                 Console.WriteLine(sha);
             }
             else if(args.Contains("for-each-ref"))
