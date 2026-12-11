@@ -272,4 +272,51 @@ public sealed class StorageTests : IDisposable
         Assert.False(reader.VerifySessionCounts(scope));
         Assert.Throws<InvalidDataException>(()=>reader.ReadCommittedPage(scope,0,10));
     }
+
+    [Fact]
+    public void RunAndTurnObservationsStayScopedAndOrderedAcrossRestart()
+    {
+        var run=new RunKey(new SessionKey(scope.DeviceId,scope.ProjectId,scope.Provider,session),new(Guid.NewGuid()));
+        var turn=new TurnKey(run,new(Guid.NewGuid()));
+        AgentEvent TimedWork(long pos,int? seconds,EventKind kind,TurnKey? context=null)=>new(SchemaVersion.Current,
+            new(run.Session,scope.Generation,pos),kind,
+            new(seconds is { } v?DateTimeOffset.UnixEpoch.AddSeconds(v):null,DateTimeOffset.UnixEpoch.AddSeconds(100),
+                seconds.HasValue?SourceTimeKind.ProviderReported:SourceTimeKind.Unknown),
+            new(EvidenceKind.Reported),run:run,turn:context);
+        var store=new SqliteEventStore(Db);
+        Commit(store,scope,0,10,[TimedWork(0,20,EventKind.RunCompleted)]);
+        Commit(store,scope,10,20,[TimedWork(10,10,EventKind.RunStarted)]);
+        Commit(store,scope,20,30,[TimedWork(20,25,EventKind.TurnCompleted,turn)]);
+        Commit(store,scope,30,40,[TimedWork(30,15,EventKind.TurnStarted,turn)]);
+        Commit(store,scope,40,50,[TimedWork(40,null,EventKind.RunFailed)]);
+        store=new SqliteEventStore(Db);
+        Assert.Equal("run.completed",store.GetWorkObservation(scope,run)!.Kind);
+        Assert.Equal("reported",store.GetWorkObservation(scope,run)!.Evidence);
+        Assert.Equal("turn.completed",store.GetWorkObservation(scope,run,turn.TurnId)!.Kind);
+        Assert.Null(store.GetWorkObservation(scope,run,new(Guid.NewGuid())));
+        var otherGeneration=new SourceScope(scope.DeviceId,scope.ProjectId,scope.Provider,new(Guid.NewGuid()));
+        Assert.Null(store.GetWorkObservation(otherGeneration,run));
+        var otherProject=new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation);
+        Assert.Throws<ArgumentException>(()=>store.GetWorkObservation(otherProject,run));
+    }
+
+    [Fact]
+    public void WorkObservationRollsBackWithFailedCursorUpdate()
+    {
+        var run=new RunKey(new SessionKey(scope.DeviceId,scope.ProjectId,scope.Provider,session),new(Guid.NewGuid()));
+        var value=new AgentEvent(SchemaVersion.Current,new(run.Session,scope.Generation,0),EventKind.RunStarted,
+            new(DateTimeOffset.UnixEpoch,DateTimeOffset.UnixEpoch,SourceTimeKind.HostObserved),new(EvidenceKind.Observed),run:run);
+        var store=new SqliteEventStore(Db);
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="CREATE TRIGGER refuse_cursor BEFORE INSERT ON cursors BEGIN SELECT RAISE(ABORT,'fixture'); END;";
+            cmd.ExecuteNonQuery();
+        }
+        Assert.Throws<SqliteException>(()=>Commit(store,scope,0,10,[value]));
+        store=new SqliteEventStore(Db);
+        Assert.Null(store.GetWorkObservation(scope,run));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
 }
