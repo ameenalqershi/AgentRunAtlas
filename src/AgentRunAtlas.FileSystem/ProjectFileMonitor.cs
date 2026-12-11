@@ -1,0 +1,136 @@
+namespace AgentRunAtlas.FileSystem;
+
+/// <summary>Native nonrecursive watchers are bounded hints, not an authoritative event history.
+/// Reconcile periodically even without hints. Failures retain the prior complete snapshot.
+/// The owner must control the project directory topology; no file content is read.</summary>
+public sealed class ProjectFileMonitor : IDisposable
+{
+    private readonly string root;
+    private readonly WatchPolicy policy;
+    private readonly MetadataScanner scanner;
+    private readonly object gate=new();
+    private readonly Dictionary<string,FileSystemWatcher> watchers=new(StringComparer.Ordinal);
+    private ProjectSnapshot? prior;
+    private int dirty=1,overflow;
+    private bool disposed;
+
+    public ProjectFileMonitor(string authorizedRoot,WatchPolicy? policy=null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(authorizedRoot);
+        if(!Path.IsPathFullyQualified(authorizedRoot)) throw new ArgumentException("Absolute owner-approved root required.");
+        root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(authorizedRoot));
+        this.policy=policy??new();
+        MetadataScanner.CheckRoot(root);
+        scanner=new(root,this.policy);
+    }
+
+    public bool NeedsRefresh=>Volatile.Read(ref dirty)!=0;
+    public int WatchCount { get { lock(gate) return watchers.Count; } }
+
+    /// <summary>Overflow/errors trigger full reconciliation. No queued filenames or raw events.</summary>
+    public void ReportOverflow()
+    {
+        Interlocked.Exchange(ref overflow,1);
+        Interlocked.Exchange(ref dirty,1);
+    }
+
+    public WatchRefresh Refresh()
+    {
+        lock(gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed,this);
+            Interlocked.Exchange(ref dirty,0);
+            var recovering=Interlocked.Exchange(ref overflow,0)!=0;
+            ProjectSnapshot next;
+            try { next=scanner.Capture(); }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                ClearWatchers();
+                ReportOverflow();
+                return new(false,WatchCoverage.PollingOnly,0,recovering,[]);
+            }
+            if(recovering) ClearWatchers();
+            bool native=true;
+            try
+            {
+                foreach(var key in watchers.Keys.Where(x=>!next.Directories.Contains(x)).ToArray())
+                { watchers[key].Dispose(); watchers.Remove(key); }
+                foreach(var relative in next.Directories.OrderBy(x=>x,StringComparer.Ordinal))
+                {
+                    if(watchers.ContainsKey(relative)) continue;
+                    if(watchers.Count>=policy.DirectoryBudget) throw new IOException("Watch budget exceeded.");
+                    var full=relative.Length==0?root:Path.Combine(root,relative.Replace('/',Path.DirectorySeparatorChar));
+                    MetadataScanner.CheckRoot(full);
+                    var watcher=new FileSystemWatcher(full)
+                    {
+                        IncludeSubdirectories=false,
+                        NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size,
+                        InternalBufferSize=8192
+                    };
+                    try
+                    {
+                        watcher.Created+=Hint; watcher.Changed+=Hint; watcher.Deleted+=Hint; watcher.Renamed+=RenameHint;
+                        watcher.Error+=ErrorHint;
+                        watcher.EnableRaisingEvents=true;
+                        watchers.Add(relative,watcher);
+                    }
+                    catch { watcher.Dispose(); throw; }
+                }
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
+            {
+                ClearWatchers();
+                native=false;
+                Interlocked.Exchange(ref dirty,1);
+            }
+            // Re-scan after installing hints. A topology change during registration
+            // invalidates this attempt; do not report an incomplete delta.
+            try
+            {
+                var check=scanner.Capture();
+                if(!next.Directories.SetEquals(check.Directories))
+                {
+                    ClearWatchers();
+                    ReportOverflow();
+                    return new(false,WatchCoverage.PollingOnly,0,recovering,[]);
+                }
+                next=check;
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                ClearWatchers();
+                ReportOverflow();
+                return new(false,WatchCoverage.PollingOnly,0,recovering,[]);
+            }
+            var activities=new List<FileActivity>();
+            if(prior is not null)
+            {
+                foreach(var (path,stamp) in next.Files)
+                    if(!prior.Files.TryGetValue(path,out var old)) activities.Add(new(path,FileChangeKind.Created));
+                    else if(old!=stamp) activities.Add(new(path,FileChangeKind.Modified));
+                foreach(var path in prior.Files.Keys)
+                    if(!next.Files.ContainsKey(path)) activities.Add(new(path,FileChangeKind.Deleted));
+            }
+            prior=next;
+            return new(true,native?WatchCoverage.NativeHints:WatchCoverage.PollingOnly,watchers.Count,recovering,
+                activities.OrderBy(x=>x.RelativePath,StringComparer.Ordinal).ToArray());
+        }
+    }
+    private void Hint(object sender,FileSystemEventArgs args)=>Interlocked.Exchange(ref dirty,1);
+    private void RenameHint(object sender,RenamedEventArgs args)=>Interlocked.Exchange(ref dirty,1);
+    private void ErrorHint(object sender,ErrorEventArgs args)=>ReportOverflow();
+    private void ClearWatchers()
+    {
+        foreach(var watcher in watchers.Values) watcher.Dispose();
+        watchers.Clear();
+    }
+    public void Dispose()
+    {
+        lock(gate)
+        {
+            if(disposed) return;
+            disposed=true;
+            ClearWatchers();
+        }
+    }
+}
