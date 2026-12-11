@@ -133,6 +133,29 @@ public sealed class CheckpointTests:IDisposable
         cp.Dispose();cp.Dispose();Assert.Throws<ObjectDisposedException>(()=>cp.Load());
     }
 
+    [Fact]
+    public void InvalidAuthenticatedPlanAndInvalidWriteArgumentsFailClosed()
+    {
+        using var cp=Checkpoint();
+        Assert.Throws<ArgumentException>(()=>cp.Save(-1,0,CrashHarness.Now,[1]));
+        Assert.Throws<ArgumentException>(()=>cp.Save(0,1,CrashHarness.Now,[]));
+        Assert.Throws<ArgumentException>(()=>cp.Save(0,1,CrashHarness.Now,new byte[PlanParser.MaxBytes+1]));
+        // Historical authorized writer supplied invalid content; load must revalidate.
+        cp.Save(0,1,CrashHarness.Now,"not a valid plan"u8.ToArray());
+        Assert.Throws<InvalidDataException>(()=>cp.Load());
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(()=>new PlanCheckpoint(Path.Combine(root,"missing","db.sqlite"),
+            CrashHarness.Project,source,CrashHarness.Key));
+    }
+    [Fact]
+    public void BothTransactionCallbacksObserveCommitBoundaries()
+    {
+        var observed=new List<bool>();
+        using var cp=new PlanCheckpoint(Db,CrashHarness.Project,source,CrashHarness.Key,committed=>observed.Add(committed));
+        File.WriteAllText(Plan,Initial);
+        using var monitor=new PlanMonitor(CrashHarness.Project,source,cp);
+        Assert.Equal(1,monitor.Refresh(CrashHarness.Now).Revision);
+        Assert.Equal(new[]{false,true},observed);
+    }
     private void Execute(string sql)
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Db,Pooling=false}.ToString());

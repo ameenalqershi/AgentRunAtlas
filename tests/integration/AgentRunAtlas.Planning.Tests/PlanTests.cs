@@ -138,4 +138,31 @@ public sealed class PlanTests
         b.Append("## Too many {#extra}\n");
         Assert.Equal("node-limit",Parse(b.ToString()).Error!.Code);
     }
+    [Theory]
+    [InlineData("CON")]
+    [InlineData("PRN.txt")]
+    [InlineData("AUX")]
+    [InlineData("CONIN$")]
+    [InlineData("CONOUT$")]
+    [InlineData("COM²")]
+    [InlineData("LPT³")]
+    [InlineData("COM¹")]
+    public void ReservedWindowsNamesAreRejectedEvenOnUnix(string value)
+        =>Assert.Equal("unsafe-glob",Parse("## A {#a}\nfiles: ["+value+"]").Error!.Code);
+    [Fact]
+    public void OptionalFieldsAndUnknownProseAreNotExecutable()
+    {
+        var result=Parse("# Project\n## A {#a}\nfiles: []\nunknown: ignored\n## decisions\n* fixture\nOrdinary prose");
+        Assert.Null(result.Error);
+        Assert.Empty(result.Document!.Components[0].Files);
+        Assert.Equal("fixture",Assert.Single(result.Document.Decisions));
+        Assert.Null(Parse("## A {#a}\nurl: http://example.invalid").Error);
+        Assert.Equal("unsafe-url",Parse("## A {#a}\nurl: not-a-uri").Error!.Code);
+        Assert.Equal("unsafe-url",Parse("## A {#a}\nurl: https://example.invalid/"+new string('a',2049)).Error!.Code);
+        Assert.Equal("unsafe-url",Parse("## A {#a}\nurl: https://example.invalid/a\\b").Error!.Code);
+        Assert.Equal("unsafe-url",Parse("## A {#a}\nurl: https://example.invalid/a'b").Error!.Code);
+        Assert.Equal("unsafe-url",Parse("## A {#a}\nurl: https://example.invalid/a\"b").Error!.Code);
+        Assert.Equal("unsafe-glob",Parse("## A {#a}\nfiles: ["+new string('a',1025)+"]").Error!.Code);
+        Assert.Equal("invalid-text",Parse("## A {#a}\ntech: "+new string('a',2049)).Error!.Code);
+    }
 }
