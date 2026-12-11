@@ -191,6 +191,88 @@ public sealed class FeedTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized,denied.StatusCode);
     }
 
+    [Fact]
+    public void FeedBoundariesAndCreditCannotSkipPages()
+    {
+        var store=Store();Commit(store,0);Commit(store,10);
+        var feed=new CommittedFeed(store,scope);
+        Assert.Empty(feed.Read(0,32,0).Records);
+        Assert.Equal(0,feed.Read(0,32,0).NextOffset);
+        Assert.Throws<ArgumentException>(()=>feed.Read(0,32,21));
+        Assert.Throws<ArgumentException>(()=>feed.Read(-1));
+        Assert.Throws<ArgumentException>(()=>feed.Read(0,0));
+        Assert.Throws<ArgumentException>(()=>feed.Read(10,32,0));
+        var credit=new FeedCredit();
+        var signal=credit.Offer(10);
+        Assert.False(signal.IsCompleted);
+        Assert.Throws<InvalidOperationException>(()=>{_ = credit.Offer(20);});
+        Assert.False(credit.Acknowledge(20));
+        Assert.True(credit.Acknowledge(10));Assert.True(signal.IsCompletedSuccessfully);
+        Assert.False(credit.Acknowledge(10));
+    }
+
+    [Fact]
+    public async Task SnapshotReturnsBadRequestOrConflictAndHostCancellationIsExplicit()
+    {
+        var store=Store();Commit(store,0);
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        Assert.False(grant.Allows(new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation),token,DateTimeOffset.UtcNow));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new FeedAccess(store,scope,grant,ackTimeout:TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new FeedAccess(store,scope,grant,ackTimeout:TimeSpan.FromSeconds(61)));
+        using var canceled=new CancellationTokenSource();canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>LocalFeedHost.StartAsync(store,scope,grant,canceled.Token));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant);
+        using var client=new HttpClient{BaseAddress=host.Address};
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Basic",token);
+        using var basic=await client.GetAsync("/snapshot");Assert.Equal(HttpStatusCode.Unauthorized,basic.StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        using var invalid=await client.GetAsync("/snapshot?limit=0");Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
+        using var conflict=await client.GetAsync("/snapshot?offset=5");Assert.Equal(HttpStatusCode.Conflict,conflict.StatusCode);
+        using var future=await client.GetAsync("/snapshot?through=11");Assert.Equal(HttpStatusCode.BadRequest,future.StatusCode);
+        using var foreign=new HttpRequestMessage(HttpMethod.Get,"/snapshot");foreign.Headers.Host="evil.invalid";
+        using var denied=await client.SendAsync(foreign);Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task EightActiveSubscriptionsRejectNinthAndReleaseAfterCancellation()
+    {
+        var store=Store();Commit(store,0);
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant,ackTimeout:TimeSpan.FromSeconds(45));
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var connections=new List<HubConnection>();
+        var streams=new List<IAsyncEnumerator<FeedPage>>();
+        try
+        {
+            for(int i=0;i<9;i++)
+            {
+                var connection=Connect(host.Address,token);connections.Add(connection);
+                await connection.StartAsync(timeout.Token);
+                var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+                streams.Add(stream);
+                if(i<8)Assert.True(await stream.MoveNextAsync());
+                else await Assert.ThrowsAsync<HubException>(async()=>await stream.MoveNextAsync());
+            }
+            // All eight credits are deliberately unacknowledged.
+            await streams[0].DisposeAsync();await connections[0].StopAsync(timeout.Token);
+            // Server disconnect completion is asynchronous; retry only capacity rejection.
+            bool admitted=false;
+            while(!admitted)
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+                await using var retry=connections[8].StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+                try{admitted=await retry.MoveNextAsync();}
+                catch(HubException ex) when(ex.Message.Contains("Stream capacity exhausted",StringComparison.Ordinal)){await Task.Delay(50,timeout.Token);}
+            }
+            Assert.True(admitted);
+        }
+        finally
+        {
+            foreach(var stream in streams)await stream.DisposeAsync();
+            foreach(var connection in connections)await connection.DisposeAsync();
+        }
+    }
+
     private sealed class ManualClock(DateTimeOffset initial):TimeProvider
     {
         private long ticks=initial.UtcTicks;

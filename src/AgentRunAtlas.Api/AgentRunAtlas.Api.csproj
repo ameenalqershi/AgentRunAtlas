@@ -5,4 +5,5 @@
     <ProjectReference Include="../AgentRunAtlas.Storage/AgentRunAtlas.Storage.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
   </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="AgentRunAtlas.Api.Tests" /></ItemGroup>
 </Project>
