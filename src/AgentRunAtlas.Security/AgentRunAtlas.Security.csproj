@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /><ProjectReference Include="../AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" /><ProjectReference Include="../AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" /><ProjectReference Include="../AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="AgentRunAtlas.Security.Tests" /></ItemGroup>
+</Project>
