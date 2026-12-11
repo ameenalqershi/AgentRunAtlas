@@ -21,7 +21,8 @@ public sealed record AtlasId
     public override string ToString() => Value.ToString("D");
 }
 
-public enum AgentProvider { ClaudeCode, CodexCli, Generic, Pi }
+// Numeric values participate in the version 1 deduplication key; never renumber them.
+public enum AgentProvider { ClaudeCode = 0, CodexCli = 1, Generic = 2, Pi = 3 }
 
 public sealed record AgentIdentity
 {

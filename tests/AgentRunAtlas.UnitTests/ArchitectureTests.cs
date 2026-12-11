@@ -6,6 +6,24 @@ namespace AgentRunAtlas.UnitTests;
 public sealed class ArchitectureTests
 {
     [Fact]
+    public void Contracts_are_independent_and_application_depends_only_on_domain_and_contracts()
+    {
+        var root = RepositoryRoot();
+        var contracts = XDocument.Load(Path.Combine(root, "src", "AgentRunAtlas.Contracts", "AgentRunAtlas.Contracts.csproj"));
+        Assert.Empty(contracts.Descendants("ProjectReference"));
+        Assert.Empty(contracts.Descendants("PackageReference"));
+        var application = XDocument.Load(Path.Combine(root, "src", "AgentRunAtlas.Application", "AgentRunAtlas.Application.csproj"));
+        var references = application.Descendants("ProjectReference").Select(r => (string)r.Attribute("Include")!).Order().ToArray();
+        Assert.Equal(new[] { "../AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj", "../AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" }, references);
+        Assert.Empty(application.Descendants("PackageReference"));
+        Assert.DoesNotContain(typeof(AgentRunAtlas.Contracts.AgentEventDto).Assembly.GetReferencedAssemblies(),
+            a => a.Name!.StartsWith("AgentRunAtlas.", StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(AgentRunAtlas.Application.EventNormalizer).Assembly.GetReferencedAssemblies(),
+            a => a.Name!.StartsWith("AgentRunAtlas.", StringComparison.Ordinal) &&
+                a.Name is not ("AgentRunAtlas.Domain" or "AgentRunAtlas.Contracts"));
+    }
+
+    [Fact]
     public void Domain_has_no_project_package_or_transport_dependencies()
     {
         var project = XDocument.Load(Path.Combine(RepositoryRoot(), "src", "AgentRunAtlas.Domain", "AgentRunAtlas.Domain.csproj"));

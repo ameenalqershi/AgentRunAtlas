@@ -24,9 +24,25 @@ with zero warnings/errors, 16 passing xUnit cases, and the foundation validator
 with seven rejection/recovery fixtures. CI and independent review are still pending
 for this increment; exact commit receipts belong in the PR and tracking issues.
 
+## Increment 2
+
+Implemented immutable event envelopes, source-generation/position deduplication keys,
+versioned transport DTOs and Application normalization. The input boundary rejects
+oversized/deep/duplicate JSON, invalid metadata, cross-session links and unsupported
+major versions. Unknown fields are discarded; no raw payload is retained. Source
+events cannot claim independent verification. See [contract](event-contract.md).
+
+The Linux unit suite now has 42 passing cases and the Release build has zero
+warnings/errors. First-increment CI passed on all three platforms at
+`f2606ce1c91c44d9fa6e43dc83c1d0663c9ffb01`:
+[product](https://github.com/ameenalqershi/AgentRunAtlas/actions/runs/48694662271),
+[foundation](https://github.com/ameenalqershi/AgentRunAtlas/actions/runs/48694662192).
+Those runs do not qualify subsequent changes; each pushed revision needs fresh CI.
+
 ## Next safe action
 
-Implement immutable event envelopes and versioned DTO normalization with source-scoped
-deduplication, explicit provenance, bounded input and metadata-only serialization.
-Record exact commits, local test results and CI runs in the PR; request independent
-review before acceptance. No local monitor, release or parity is claimed.
+Publish the event increment with its test evidence, obtain current CI and independent
+review of [PR #65](https://github.com/ameenalqershi/AgentRunAtlas/pull/65).
+MON-02 can then build the bounded incremental reader on this contract as a stacked
+change. Foundation acceptance and all task completion/merge gates remain open.
+No local monitor, release or parity is claimed.
