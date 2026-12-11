@@ -1,0 +1,510 @@
+{
+  "sourceRevision": "4b84df29bd36a85ea83e663aee30cbae89fba4de",
+  "purpose": "Arabic PNG localization for Trello only; English repository documentation is canonical.",
+  "diagrams": [
+    {
+      "task": "ADP-01",
+      "source": "docs/trello-flowcharts/ADP-01/primary-workflow.mmd",
+      "image": "ADP-01/primary-workflow.png",
+      "sha256": "e9fc351255cc118bf315681b9e95a6f6f8c64445f1275e830339035a84a68712",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "ADP-02",
+      "source": "docs/trello-flowcharts/ADP-02/primary-workflow.mmd",
+      "image": "ADP-02/primary-workflow.png",
+      "sha256": "0432fcc39332862acb0fba419d47cbdd6b65927fb428fd5c6aa596546206c323",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "ADP-03",
+      "source": "docs/trello-flowcharts/ADP-03/primary-workflow.mmd",
+      "image": "ADP-03/primary-workflow.png",
+      "sha256": "ac6639263532dcd27de286ed1d2e6bee6052d4f180a944c5854bd9a3a91a03bc",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "ADP-04",
+      "source": "docs/trello-flowcharts/ADP-04/primary-workflow.mmd",
+      "image": "ADP-04/primary-workflow.png",
+      "sha256": "96cd8b83a13f974df37a9f53357dfa899c4d1e255d5f529dd2f12955d262ed04",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "API-01",
+      "source": "docs/trello-flowcharts/API-01/primary-workflow.mmd",
+      "image": "API-01/primary-workflow.png",
+      "sha256": "5709b925cf40e8465025438b553bcd9cf88ab3d4a3fa9a6b6e6549b9f0731c96",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "ARC-01",
+      "source": "docs/trello-flowcharts/ARC-01/release-gates.mmd",
+      "image": "ARC-01/release-gates.png",
+      "sha256": "d83ffa01164974131dd672260c24779b405778a7513eb403b10c297df146f1fe",
+      "width": 1204,
+      "height": 3326
+    },
+    {
+      "task": "ARC-02",
+      "source": "docs/trello-flowcharts/ARC-02/local-architecture.mmd",
+      "image": "ARC-02/local-architecture.png",
+      "sha256": "86dbc6990afcde6dccb9b3715db0492561ee9d91640912aaffb430702827fdd8",
+      "width": 1288,
+      "height": 2406
+    },
+    {
+      "task": "ARC-03",
+      "source": "docs/trello-flowcharts/ARC-03/quality-gate.mmd",
+      "image": "ARC-03/quality-gate.png",
+      "sha256": "1731921b4808122dd7aadc87e07851a277ccd768156c96c8a234c85bf575e716",
+      "width": 1032,
+      "height": 3606
+    },
+    {
+      "task": "CLI-01",
+      "source": "docs/trello-flowcharts/CLI-01/primary-workflow.mmd",
+      "image": "CLI-01/primary-workflow.png",
+      "sha256": "296816131863fd454391d6543af7470db437d39d4f4055669d9dfd66525dde39",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "CLI-02",
+      "source": "docs/trello-flowcharts/CLI-02/primary-workflow.mmd",
+      "image": "CLI-02/primary-workflow.png",
+      "sha256": "5b75a0c5483db607b16e2533d898434d0bc6519ccb5dcb4aec4809356b016542",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "COO-01",
+      "source": "docs/trello-flowcharts/COO-01/primary-workflow.mmd",
+      "image": "COO-01/primary-workflow.png",
+      "sha256": "10d73bd861d8f853c4e395f0b8884122620766acac9e5a908efaf35aafc0b1a7",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "COO-02",
+      "source": "docs/trello-flowcharts/COO-02/primary-workflow.mmd",
+      "image": "COO-02/primary-workflow.png",
+      "sha256": "e1397d1d55e3a50969fc930b610a1cc2e04a75cecf1a5380953680ac904b069e",
+      "width": 768,
+      "height": 1978
+    },
+    {
+      "task": "COO-03",
+      "source": "docs/trello-flowcharts/COO-03/primary-workflow.mmd",
+      "image": "COO-03/primary-workflow.png",
+      "sha256": "e81a7ae8b997be5aef734db3d9af4066108ad6fbc7da14d1f8f0f2af4521613f",
+      "width": 768,
+      "height": 1786
+    },
+    {
+      "task": "DOC-01",
+      "source": "docs/trello-flowcharts/DOC-01/primary-workflow.mmd",
+      "image": "DOC-01/primary-workflow.png",
+      "sha256": "701ab759ea29663364b8aff1c11837c4dfbfef9f4f924b2685df0a9543a58525",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "DOC-02",
+      "source": "docs/trello-flowcharts/DOC-02/primary-workflow.mmd",
+      "image": "DOC-02/primary-workflow.png",
+      "sha256": "b828376094fdaefd1eb388a0ef07a9e79feb33bca71f96d678c6ec9d47294bc7",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "DOM-01",
+      "source": "docs/trello-flowcharts/DOM-01/primary-workflow.mmd",
+      "image": "DOM-01/primary-workflow.png",
+      "sha256": "fdca164fd03d6ca8b4b28c99688e2cc08710f986cc50d0878709ac31e4dbc1a6",
+      "width": 768,
+      "height": 1642
+    },
+    {
+      "task": "DSK-01",
+      "source": "docs/trello-flowcharts/DSK-01/primary-workflow.mmd",
+      "image": "DSK-01/primary-workflow.png",
+      "sha256": "76291d79d9656bdbd9e69680976aa643ec31ab5b9e8f2e49afe3ef7ed5aeca8e",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "DST-01",
+      "source": "docs/trello-flowcharts/DST-01/primary-workflow.mmd",
+      "image": "DST-01/primary-workflow.png",
+      "sha256": "c86435cc43df880141fa3024cd11a64d59ff6da1516a02afbddb40602d3b1b74",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "DST-02",
+      "source": "docs/trello-flowcharts/DST-02/outbox-ack.mmd",
+      "image": "DST-02/outbox-ack.png",
+      "sha256": "dd9807a0591679106cf8ee816a4f00d789741f9a67ae085db5f0d6f37c6ea277",
+      "width": 842,
+      "height": 3416
+    },
+    {
+      "task": "DST-03",
+      "source": "docs/trello-flowcharts/DST-03/primary-workflow.mmd",
+      "image": "DST-03/primary-workflow.png",
+      "sha256": "e19090a03df8f268a63e305f64f940f49eeb6bae595f2753a23d8ce9294aca1c",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "EVT-01",
+      "source": "docs/trello-flowcharts/EVT-01/transactional-ingestion.mmd",
+      "image": "EVT-01/transactional-ingestion.png",
+      "sha256": "1186aead42beeed9365f2e1cd00604c03098e011df9833417acd3c6ccea476bc",
+      "width": 812,
+      "height": 2548
+    },
+    {
+      "task": "EVT-02",
+      "source": "docs/trello-flowcharts/EVT-02/primary-workflow.mmd",
+      "image": "EVT-02/primary-workflow.png",
+      "sha256": "ca804155f8072477bed147ff4d7a7f28c02708a92bba6bc14afb9349ecaa4896",
+      "width": 768,
+      "height": 1690
+    },
+    {
+      "task": "FND-01",
+      "source": "docs/trello-flowcharts/FND-01/repository-bootstrap.mmd",
+      "image": "FND-01/repository-bootstrap.png",
+      "sha256": "376b3078b7e5034dbcea7b8eba9e38360afe46ce5745a40b78b8f6447984e111",
+      "width": 768,
+      "height": 3742
+    },
+    {
+      "task": "FND-02",
+      "source": "docs/trello-flowcharts/FND-02/sdk-qualification.mmd",
+      "image": "FND-02/sdk-qualification.png",
+      "sha256": "f0bf1ace8c8644aec323896675722de6fa698c6b35f9e18f9abaa8b576451191",
+      "width": 1092,
+      "height": 3878
+    },
+    {
+      "task": "FS-01",
+      "source": "docs/trello-flowcharts/FS-01/watcher-recovery.mmd",
+      "image": "FS-01/watcher-recovery.png",
+      "sha256": "72483b8f0a5f374b6111772943da1197ec286d7e85c42c96d1030696bca135f9",
+      "width": 1088,
+      "height": 3390
+    },
+    {
+      "task": "FUT-01",
+      "source": "docs/trello-flowcharts/FUT-01/primary-workflow.mmd",
+      "image": "FUT-01/primary-workflow.png",
+      "sha256": "77eaf0a2620ed6b5a4b807f4e93dd11fe3f56b0a3f9c5aec3c2e33772e18308b",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "GIT-01",
+      "source": "docs/trello-flowcharts/GIT-01/primary-workflow.mmd",
+      "image": "GIT-01/primary-workflow.png",
+      "sha256": "aa52b816d0ecad249a5be352f41d73d1720b360430b1b84766982ce3ca989398",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "INT-01",
+      "source": "docs/trello-flowcharts/INT-01/primary-workflow.mmd",
+      "image": "INT-01/primary-workflow.png",
+      "sha256": "700d8a304ea3ca4918354e3c1c66199daa774aa659a67b94d3bfed46d3768935",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "INT-02",
+      "source": "docs/trello-flowcharts/INT-02/primary-workflow.mmd",
+      "image": "INT-02/primary-workflow.png",
+      "sha256": "fa213ad0851c53d7d89c24b5ec480ad61f2c8b06c67ee82e8c16284099935160",
+      "width": 768,
+      "height": 1786
+    },
+    {
+      "task": "INT-03",
+      "source": "docs/trello-flowcharts/INT-03/primary-workflow.mmd",
+      "image": "INT-03/primary-workflow.png",
+      "sha256": "995f5fb2f8a6e5130659eaec3b9db8b424633eea3e4d3c56a9050b8d3ac660c5",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "INTG-01",
+      "source": "docs/trello-flowcharts/INTG-01/primary-workflow.mmd",
+      "image": "INTG-01/primary-workflow.png",
+      "sha256": "67c90755015daa5f581c6639cc3d42ef44b95283608d2fd0e4440839f77108f4",
+      "width": 768,
+      "height": 1930
+    },
+    {
+      "task": "INTG-02",
+      "source": "docs/trello-flowcharts/INTG-02/primary-workflow.mmd",
+      "image": "INTG-02/primary-workflow.png",
+      "sha256": "1a189a854216d62ea860bb813675da39b18738844e641da7644f026fe420065a",
+      "width": 768,
+      "height": 1786
+    },
+    {
+      "task": "INTG-03",
+      "source": "docs/trello-flowcharts/INTG-03/primary-workflow.mmd",
+      "image": "INTG-03/primary-workflow.png",
+      "sha256": "c168b46715e2bd3c15f149fe2f1b75c54dcc0ce596b7dacb50f49d47d2372959",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "MOB-01",
+      "source": "docs/trello-flowcharts/MOB-01/primary-workflow.mmd",
+      "image": "MOB-01/primary-workflow.png",
+      "sha256": "759d7f14145e247c8281ff97691ae8f2f8f08aa627ada253d004670b452c59ed",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "MOB-02",
+      "source": "docs/trello-flowcharts/MOB-02/primary-workflow.mmd",
+      "image": "MOB-02/primary-workflow.png",
+      "sha256": "9d159a95a6164cb5d61e0ba89b183e38ac77658cf717f58b4cbe3c89e8fbfaa1",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "MON-01",
+      "source": "docs/trello-flowcharts/MON-01/primary-workflow.mmd",
+      "image": "MON-01/primary-workflow.png",
+      "sha256": "926d323f9604ca65fb303ce8f295939418e1c3d0f6a4590c7b7cbb383383ff4c",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "MON-02",
+      "source": "docs/trello-flowcharts/MON-02/incremental-reader.mmd",
+      "image": "MON-02/incremental-reader.png",
+      "sha256": "e8eba83f8b8d2d715d9527ece1f2cc5d9178cb1106aaa0fa5d5f7869e471660b",
+      "width": 1222,
+      "height": 3246
+    },
+    {
+      "task": "PAR-01",
+      "source": "docs/trello-flowcharts/PAR-01/primary-workflow.mmd",
+      "image": "PAR-01/primary-workflow.png",
+      "sha256": "91bb870c7918ebaed7179345c465aebb2c92c542631f659016e5b917b29e14c2",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "PLN-01",
+      "source": "docs/trello-flowcharts/PLN-01/primary-workflow.mmd",
+      "image": "PLN-01/primary-workflow.png",
+      "sha256": "625bef5b3639bf06ece260f5e512c3b2cf326376d8a860116bbb08665fc80138",
+      "width": 768,
+      "height": 1978
+    },
+    {
+      "task": "PLN-02",
+      "source": "docs/trello-flowcharts/PLN-02/primary-workflow.mmd",
+      "image": "PLN-02/primary-workflow.png",
+      "sha256": "69745e23c1a52d94b586773a826063808e7575f34565e92d4100315c38df21f5",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "QA-01",
+      "source": "docs/trello-flowcharts/QA-01/primary-workflow.mmd",
+      "image": "QA-01/primary-workflow.png",
+      "sha256": "b1a5343888cf494cd206318b703c9a87f7dfb11dfbfb3c133bed2ed6749aa259",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "QA-02",
+      "source": "docs/trello-flowcharts/QA-02/primary-workflow.mmd",
+      "image": "QA-02/primary-workflow.png",
+      "sha256": "4171aff7c45e68734bcd586c689851379a4e1011e5096997cebcd61f25a8edd2",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "QA-03",
+      "source": "docs/trello-flowcharts/QA-03/primary-workflow.mmd",
+      "image": "QA-03/primary-workflow.png",
+      "sha256": "d9fc7ff78e5b64456c4e105553be89efb326ab729d28f673a60d3e06d747c2a6",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "REL-01",
+      "source": "docs/trello-flowcharts/REL-01/primary-workflow.mmd",
+      "image": "REL-01/primary-workflow.png",
+      "sha256": "22847a2e1df3c201ce4c08e7dd9550325b481191bf31fad5e5d871495fc39412",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "REL-02",
+      "source": "docs/trello-flowcharts/REL-02/primary-workflow.mmd",
+      "image": "REL-02/primary-workflow.png",
+      "sha256": "bf5ccd71e5a12e998e25fb721efc29ffc4b69dc1052703c79363283f386fd8b0",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "REL-03",
+      "source": "docs/trello-flowcharts/REL-03/primary-workflow.mmd",
+      "image": "REL-03/primary-workflow.png",
+      "sha256": "5e77ccbbdc64f410f1d342524d355ffbaa8d27406f2512771800a94f5b8f5229",
+      "width": 768,
+      "height": 1642
+    },
+    {
+      "task": "REL-04",
+      "source": "docs/trello-flowcharts/REL-04/primary-workflow.mmd",
+      "image": "REL-04/primary-workflow.png",
+      "sha256": "66769299e32bdab52860643d2c90bd476ad1c33d4a33689c2c44a4cb803bfec5",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "REL-05",
+      "source": "docs/trello-flowcharts/REL-05/primary-workflow.mmd",
+      "image": "REL-05/primary-workflow.png",
+      "sha256": "94850f4b1f24edc2a04fbb58f4622949343011cb078c684eb0a41893129a02af",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "REL-06",
+      "source": "docs/trello-flowcharts/REL-06/primary-workflow.mmd",
+      "image": "REL-06/primary-workflow.png",
+      "sha256": "4443b8f1aeb96128c3cd94918729f054ceddaaacae9742f8a64864ba08704015",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "REL-10",
+      "source": "docs/trello-flowcharts/REL-10/primary-workflow.mmd",
+      "image": "REL-10/primary-workflow.png",
+      "sha256": "167cf944b3f195e8ba8d586b74596529aac60be84d9263b6ef07dc9dfe9650ba",
+      "width": 768,
+      "height": 1978
+    },
+    {
+      "task": "RES-01",
+      "source": "docs/trello-flowcharts/RES-01/reference-ingestion.mmd",
+      "image": "RES-01/reference-ingestion.png",
+      "sha256": "fe9d3088d08923e3b828c6bf442c28e0a30d87176ba8ce1e7df1c1673ca3563b",
+      "width": 1538,
+      "height": 2220
+    },
+    {
+      "task": "RES-02",
+      "source": "docs/trello-flowcharts/RES-02/primary-workflow.mmd",
+      "image": "RES-02/primary-workflow.png",
+      "sha256": "4cba18e57ee96bd44256b8ad5efe445d0c7f6dfa3f9b6062c0463bb93a2e61c0",
+      "width": 768,
+      "height": 1786
+    },
+    {
+      "task": "RES-03",
+      "source": "docs/trello-flowcharts/RES-03/primary-workflow.mmd",
+      "image": "RES-03/primary-workflow.png",
+      "sha256": "8c5eaf56acba23cd6ded95fa467ce5cd83ce5b91ba302e7529ff9cc71f975ce3",
+      "width": 768,
+      "height": 1834
+    },
+    {
+      "task": "RES-04",
+      "source": "docs/trello-flowcharts/RES-04/primary-workflow.mmd",
+      "image": "RES-04/primary-workflow.png",
+      "sha256": "32cfc0109debe60c8ed9feaff96e123b7597384802bced269f76fd0cb60a161e",
+      "width": 768,
+      "height": 1642
+    },
+    {
+      "task": "SEC-01",
+      "source": "docs/trello-flowcharts/SEC-01/trust-boundary.mmd",
+      "image": "SEC-01/trust-boundary.png",
+      "sha256": "cc4e485e940a3d82dfe3eb99de6871a8e27dedffabf49f49f67474d40e01e21a",
+      "width": 996,
+      "height": 3714
+    },
+    {
+      "task": "SEC-02",
+      "source": "docs/trello-flowcharts/SEC-02/primary-workflow.mmd",
+      "image": "SEC-02/primary-workflow.png",
+      "sha256": "d33104a90aac179915770e8d8e8fd837e8f749d74fb9e7f024121ec29e072a9f",
+      "width": 768,
+      "height": 1786
+    },
+    {
+      "task": "SEC-03",
+      "source": "docs/trello-flowcharts/SEC-03/primary-workflow.mmd",
+      "image": "SEC-03/primary-workflow.png",
+      "sha256": "c7b681f4caca727f8959adb18c272cd3592a873a2335b97bc6d06956eab2349d",
+      "width": 768,
+      "height": 1882
+    },
+    {
+      "task": "VER-01",
+      "source": "docs/trello-flowcharts/VER-01/primary-workflow.mmd",
+      "image": "VER-01/primary-workflow.png",
+      "sha256": "2ec5628f322b9471483fae8889551fae3fb1b38f2e7dda22e77090280dd2f043",
+      "width": 768,
+      "height": 1690
+    },
+    {
+      "task": "VER-02",
+      "source": "docs/trello-flowcharts/VER-02/verification-gate.mmd",
+      "image": "VER-02/verification-gate.png",
+      "sha256": "29c61e740d784597ed545d34e35bb1d812383fe4e6ddf4c416c733fd68670a6a",
+      "width": 1418,
+      "height": 3592
+    },
+    {
+      "task": "WEB-01",
+      "source": "docs/trello-flowcharts/WEB-01/primary-workflow.mmd",
+      "image": "WEB-01/primary-workflow.png",
+      "sha256": "2f050e28e93106ab0587de2e3afe1de6651e50546a5925bd121fab2369b3b052",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "WEB-02",
+      "source": "docs/trello-flowcharts/WEB-02/primary-workflow.mmd",
+      "image": "WEB-02/primary-workflow.png",
+      "sha256": "6b2481bddf255f478740a62273192d879d44ed8127748cc3b695a99dbc97de3a",
+      "width": 768,
+      "height": 1738
+    },
+    {
+      "task": "WEB-03",
+      "source": "docs/trello-flowcharts/WEB-03/primary-workflow.mmd",
+      "image": "WEB-03/primary-workflow.png",
+      "sha256": "9dbe31745253ea11d52ba47710c0ce7f5dba85d8fc1a151e5fe4b9595ac9e61f",
+      "width": 768,
+      "height": 1690
+    },
+    {
+      "task": "WEB-04",
+      "source": "docs/trello-flowcharts/WEB-04/primary-workflow.mmd",
+      "image": "WEB-04/primary-workflow.png",
+      "sha256": "7372faf666a962bb915aeb5f589983aa5c155b1bab2d8a24836d8c942a7f5c9d",
+      "width": 768,
+      "height": 1834
+    }
+  ]
+}
