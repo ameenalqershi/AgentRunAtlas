@@ -9,7 +9,7 @@ using AgentRunAtlas.Domain;
 namespace AgentRunAtlas.Providers.Claude;
 
 public enum RowStatus { Accepted, Ignored, Duplicate, Rejected, Capacity }
-public enum ClaudeEffectKind { TurnStarted, TurnEnded, Interrupted, AuthenticationFailed, ToolStarted, ToolCompleted, ToolFailed, ToolAbandoned, SubagentStarted, SubagentDetached, SubagentEnded, TaskReported, TaskSnapshot, SubagentUnknown, ScopeUnavailable }
+public enum ClaudeEffectKind { TurnStarted, TurnEnded, Interrupted, AuthenticationFailed, ToolStarted, ToolCompleted, ToolFailed, ToolAbandoned, SubagentStarted, SubagentDetached, SubagentEnded, TaskReported, TaskSnapshot, SubagentUnknown, ScopeUnavailable, ToolUnknown, SourceGap }
 public enum ClaudeTaskStatus { Pending, InProgress, Completed, Deleted }
 public sealed record ClaudeEffect(AtlasId Id,ClaudeEffectKind Kind,DateTimeOffset? At,AtlasId? CallId=null,AtlasId? TaskId=null,ClaudeTaskStatus? TaskStatus=null);
 public sealed record ClaudeRowResult(RowStatus Status,IReadOnlyList<ClaudeEffect> Effects,string? Diagnostic=null);
