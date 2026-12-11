@@ -37,3 +37,15 @@ dotnet test tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.
 ```
 
 Pending: source authorization and secure DB provisioning, explicit rejection receipts and byte coverage, connection to the stable MON-02 commit port, lifecycle projections and late-event semantics, committed notification, retention and migration policy, disk-full and process-crash fixtures, cross-platform results and independent review. The count is source-generation scoped, not a consolidated lifecycle. Test-trigger rollback is not a real disk-full or crash test. No issue closure or merge is authorized.
+
+## Second slice — strict source coverage and crash qualification
+
+The v2 preview schema replaces the v1 draft. No released migration contract exists; existing v1 files are rejected, not silently reinterpreted. Keep backups and do not use production files with this preview.
+
+Every byte in a proposed cursor advance must be covered by ordered contiguous nonoverlapping ranges. Each Event range must match exactly one normalized event at its start. Empty/invalid/oversize/ignored/rejected ranges contain only positions and an enum; no raw payload. Rejection-only batches are valid. The discard flag is persisted and checked with the offset, and a continuation in discard mode must start with an oversized range. Batch fingerprint includes coverage and both cursor flags. This one-event-per-range contract requires adapter review for multi-effect provider records.
+
+A source-generation-scoped latest explicit session observation is projected atomically; older source timestamps cannot overwrite it, ties use source position, unknown timestamps do not invent observation time. Evidence stays reported/observed/inferred. This is not a consolidated lifecycle state machine or an independent completion claim.
+
+SQLite quota tests set max_page_count to 32 and assert actual SQLITE_FULL (13), then reopen and retry. This is real SQLite allocation failure, not a physically full disk. Separate child process fixtures kill the process immediately before or after the actual commit; marker proves the targeted checkpoint was reached, reopening proves cursor, range and projection all rolled back or persisted. It is not a machine power-loss test. Internal commit probe is used solely by the test assembly. Dedicated storage tests: 13 passed locally.
+
+Pending: integration with stable MON-02 commit port and provider normalization, durable notification consumer/API-01, consolidated run/turn projection and retention policies, production DB directory authorization, cross-platform CI and independent acceptance. Never acknowledge 202 HTTP admission as durable storage. No change to MON-02 branch, files or card.
