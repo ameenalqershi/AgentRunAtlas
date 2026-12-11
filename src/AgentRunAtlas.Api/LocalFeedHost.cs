@@ -1,0 +1,107 @@
+using System.Net;
+using AgentRunAtlas.Security;
+using AgentRunAtlas.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace AgentRunAtlas.Api;
+
+/// <summary>Owner-composed read-only local API. No scope selector, control route,
+/// public listener, query-string credential, or pre-commit publication.</summary>
+public sealed class LocalFeedHost : IAsyncDisposable
+{
+    private readonly WebApplication app;
+    public Uri Address { get; }
+    private LocalFeedHost(WebApplication app,Uri address)=>(this.app,Address)=(app,address);
+
+    public static async Task<LocalFeedHost> StartAsync(SqliteEventStore store,SourceScope scope,
+        ReadAccessGrant grant,CancellationToken cancellationToken=default)
+    {
+        var access=new FeedAccess(store,scope,grant);
+        var builder=WebApplication.CreateSlimBuilder(new WebApplicationOptions{Args=[]});
+        builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection();
+        builder.WebHost.UseSetting(WebHostDefaults.PreventHostingStartupKey,"true");
+        builder.Configuration["FORWARDEDHEADERS_ENABLED"]="false";
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel(o=>
+        {
+            o.AddServerHeader=false;
+            o.Limits.MaxConcurrentConnections=32;
+            o.Limits.MaxConcurrentUpgradedConnections=16;
+            o.Limits.MaxRequestHeadersTotalSize=8192;
+            o.Limits.MaxRequestHeaderCount=32;
+            o.Limits.MaxRequestBodySize=16*1024;
+            o.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(5);
+            o.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(15);
+            o.Listen(IPAddress.Loopback,0,l=>l.Protocols=HttpProtocols.Http1);
+        });
+        builder.Services.AddSingleton(access);
+        builder.Services.AddSignalR(o=>
+        {
+            o.EnableDetailedErrors=false;
+            o.MaximumReceiveMessageSize=4096;
+            o.MaximumParallelInvocationsPerClient=1;
+            o.StreamBufferCapacity=2;
+            o.ClientTimeoutInterval=TimeSpan.FromSeconds(20);
+        });
+        var app=builder.Build();
+        LocalRequestPolicy? policy=null;
+        app.Use(async (context,next)=>
+        {
+            context.Response.Headers.CacheControl="no-store";
+            context.Response.Headers.XContentTypeOptions="nosniff";
+            context.Response.Headers.ContentSecurityPolicy="default-src 'none'; frame-ancestors 'none'";
+            var current=Volatile.Read(ref policy);
+            var headers=context.Request.Headers;
+            if(current is null) { context.Response.StatusCode=503; return; }
+            if(headers.Host.Count!=1 || headers.Origin.Count>1 ||
+                current.Evaluate(context.Connection.RemoteIpAddress,headers.Host.ToString(),
+                    headers.Origin.Count==0?null:headers.Origin.ToString())!=LocalRequestDecision.Allowed)
+            { context.Response.StatusCode=403; return; }
+            if(context.Request.Query.ContainsKey("access_token") || !access.Allows(access.Token(context)))
+            { context.Response.StatusCode=401; return; }
+            await next(context);
+        });
+        app.MapGet("/snapshot",(HttpContext context,long? offset,int? limit,long? through)=>
+        {
+            try
+            {
+                var page=access.Feed.Read(offset??0,limit??32,through);
+                return access.Allows(access.Token(context))?Results.Ok(page):Results.Unauthorized();
+            }
+            catch(ArgumentException) { return Results.BadRequest(); }
+            catch(InvalidDataException) { return Results.Conflict(); }
+        });
+        app.MapHub<FeedHub>("/live",o=>
+        {
+            // Header credentials only. Browser clients must use long polling; no token in URL.
+            o.Transports=HttpTransportType.WebSockets|HttpTransportType.LongPolling;
+            o.ApplicationMaxBufferSize=64*1024;
+            o.TransportMaxBufferSize=64*1024;
+            o.TransportSendTimeout=TimeSpan.FromSeconds(10);
+        });
+        try
+        {
+            await app.StartAsync(cancellationToken);
+            var uri=new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+            if(uri.Scheme!="http" || uri.Host!="127.0.0.1") throw new InvalidOperationException("Unexpected listener.");
+            Volatile.Write(ref policy,new LocalRequestPolicy(uri.Port));
+            return new(app,uri);
+        }
+        catch { await app.DisposeAsync(); throw; }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        try { await app.StopAsync(); }
+        finally { await app.DisposeAsync(); }
+    }
+}
