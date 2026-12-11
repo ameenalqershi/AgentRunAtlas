@@ -23,8 +23,8 @@ jobs:
       - run: dotnet restore tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj --locked-mode
       - run: dotnet build tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-restore
       - if: runner.os == 'Linux'
-        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction"
+        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction&Platform!=MacNative"
       - if: runner.os == 'macOS'
         run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction&Platform!=LinuxNative"
       - if: runner.os == 'Windows'
-        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=UnixSymlinks&Platform!=LinuxNative"
+        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=UnixSymlinks&Platform!=LinuxNative&Platform!=MacNative"

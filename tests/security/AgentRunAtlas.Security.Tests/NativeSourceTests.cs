@@ -106,5 +106,38 @@ public sealed class NativeSourceTests : IDisposable
         using(replacement.Stream) Assert.NotEqual(opened.Identity,replacement.Identity);
     }
 
+    [Fact]
+    [Trait("Platform","MacNative")]
+    public void MacPinnedRootRejectsLinksAndKeepsActualFileIdentity()
+    {
+        // Resolve the standard /var -> /private/var alias in the fixture only.
+        var canonical=root.StartsWith("/var/",StringComparison.Ordinal)?"/private"+root:root;
+        var real=Path.Combine(canonical,"allowed");
+        Directory.CreateDirectory(real);
+        File.WriteAllText(Path.Combine(real,"log"),"inside");
+        var outside=Path.Combine(canonical,"outside");
+        File.WriteAllText(outside,"outside");
+        using var pinned=new PinnedSourceRoot(real);
+        var first=pinned.OpenReadWithIdentity("log");
+        using var old=first.Stream;
+        File.CreateSymbolicLink(Path.Combine(real,"link"),outside);
+        Directory.CreateSymbolicLink(Path.Combine(real,"alias"),canonical);
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("link"));
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("alias/outside"));
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("../outside"));
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("missing"));
+        using(var p=Process.Start(new ProcessStartInfo("mkfifo"){ArgumentList={Path.Combine(real,"pipe")},UseShellExecute=false})!)
+        { p.WaitForExit(); Assert.Equal(0,p.ExitCode); }
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("pipe"));
+        using(var p=Process.Start(new ProcessStartInfo("ln"){ArgumentList={outside,Path.Combine(real,"hard")},UseShellExecute=false})!)
+        { p.WaitForExit(); Assert.Equal(0,p.ExitCode); }
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("hard"));
+        File.Move(Path.Combine(real,"log"),Path.Combine(real,"old"));
+        File.WriteAllText(Path.Combine(real,"log"),"replacement");
+        var replacement=pinned.OpenReadWithIdentity("log");
+        using(replacement.Stream) Assert.NotEqual(first.Identity,replacement.Identity);
+        using(var reader=new StreamReader(old)) Assert.Equal("inside",reader.ReadToEnd());
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }

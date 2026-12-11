@@ -5,7 +5,7 @@ namespace AgentRunAtlas.Security;
 
 public readonly record struct SourceFileIdentity(ulong Inode,uint DeviceMajor,uint DeviceMinor);
 
-/// <summary>Handle-relative, no-follow local regular-file opening on Linux and NTFS Windows. Unsupported
+/// <summary>Handle-relative, no-follow local regular-file opening on Linux, NTFS Windows and supported macOS. Unsupported
 /// kernels/platforms fail closed; no path-based fallback. The caller authorizes the root,
 /// pins it once, and tracks source identity across reads.</summary>
 public sealed class PinnedSourceRoot : IDisposable
@@ -18,6 +18,7 @@ public sealed class PinnedSourceRoot : IDisposable
     private const uint StatxBasicStats = 0x7ff;
     private readonly SafeFileHandle? root;
     private readonly WindowsPinnedRoot? windows;
+    private readonly MacPinnedRoot? mac;
     private bool disposed;
     private readonly object gate = new();
 
@@ -28,6 +29,11 @@ public sealed class PinnedSourceRoot : IDisposable
         if (OperatingSystem.IsWindows())
         {
             windows=new WindowsPinnedRoot(authorizedRoot);
+            return;
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            mac=new MacPinnedRoot(authorizedRoot);
             return;
         }
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
@@ -47,6 +53,7 @@ public sealed class PinnedSourceRoot : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if(windows is not null) return windows.OpenRead(segments);
+            if(mac is not null) return mac.OpenRead(relativePath);
             // First acquire an O_PATH handle, so a special device or FIFO is never opened for I/O.
             using var candidate = Open(root!.DangerousGetHandle().ToInt32(), relativePath,
                 OPath | OCloexec, Beneath | NoXdev | NoMagicLinks | NoSymlinks);
@@ -85,7 +92,7 @@ public sealed class PinnedSourceRoot : IDisposable
         return new(BitConverter.ToUInt64(data,32),BitConverter.ToUInt32(data,136),BitConverter.ToUInt32(data,140));
     }
 
-    public void Dispose() { lock (gate) { if(disposed) return; disposed=true; root?.Dispose(); windows?.Dispose(); } }
+    public void Dispose() { lock (gate) { if(disposed) return; disposed=true; root?.Dispose(); windows?.Dispose(); mac?.Dispose(); } }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct OpenHow { public ulong Flags; public ulong Mode; public ulong Resolve; }
