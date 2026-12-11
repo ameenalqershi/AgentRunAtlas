@@ -316,6 +316,132 @@ public sealed class FeedTests : IDisposable
         await connection.InvokeAsync("Acknowledge",10L,timeout.Token);
     }
 
+    [Fact]
+    public async Task ActualIngressStorageAndFeedPreserveScopePrivacyAndCommitBoundary()
+    {
+        const string marker="synthetic-private-fixture-71d9";
+        var store=Store();
+        var foreign=new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation);
+        Commit(store,0,foreign);
+        var now=DateTimeOffset.UtcNow;
+        var (ingestGrant,ingestToken)=AgentRunAtlas.Security.SourceAccessGrant.Issue(scope.DeviceId,scope.ProjectId,scope.Provider,scope.Generation,now,TimeSpan.FromMinutes(5));
+        var (readGrant,readToken)=ReadAccessGrant.Issue(scope,now,TimeSpan.FromMinutes(5));
+        await using var ingress=await AgentRunAtlas.Security.LocalIngressHost.StartAsync(ingestGrant,scope.DeviceId,scope.ProjectId,scope.Provider,scope.Generation,1);
+        await using var feed=await LocalFeedHost.StartAsync(store,scope,readGrant);
+        using var source=new HttpClient{BaseAddress=ingress.Address};
+        using var client=new HttpClient{BaseAddress=feed.Address};
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        async Task<HttpStatusCode> Send(AgentEvent value,string token)
+        {
+            var json=System.Text.Encoding.UTF8.GetString(AgentRunAtlas.Contracts.EventJson.Serialize(AgentRunAtlas.Application.EventNormalizer.ToContract(value)));
+            json=json[..^1]+",\"unknownPrivateField\":\""+marker+"\"}";
+            using var request=new HttpRequestMessage(HttpMethod.Post,"/ingest");
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+            request.Content=new StringContent(json,System.Text.Encoding.UTF8,"application/json");
+            using var response=await source.SendAsync(request,timeout.Token);
+            Assert.DoesNotContain(marker,await response.Content.ReadAsStringAsync(timeout.Token));
+            return response.StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,await Send(Event(0),readToken));
+        Assert.Equal(HttpStatusCode.Forbidden,await Send(Event(0,foreign),ingestToken));
+        Assert.Equal(HttpStatusCode.Accepted,await Send(Event(0),ingestToken));
+        Assert.Equal(HttpStatusCode.TooManyRequests,await Send(Event(10),ingestToken));
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",ingestToken);
+        using(var denied=await client.GetAsync("/snapshot",timeout.Token))
+            Assert.Equal(HttpStatusCode.Unauthorized,denied.StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",readToken);
+        var before=await client.GetFromJsonAsync<FeedPage>("/snapshot",timeout.Token);
+        Assert.Empty(before!.Records);Assert.Equal(0,before.HighWatermark);
+        await using var connection=Connect(feed.Address,readToken,HttpTransportType.LongPolling);
+        await connection.StartAsync(timeout.Token);
+        await using var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        var next=stream.MoveNextAsync().AsTask();
+        Assert.True(ingress.TryRead(out var admitted));
+        Assert.False(ingress.TryRead(out _));
+        // Admission alone does not advance durable storage or publish a page.
+        Assert.Equal(0,store.GetCursor(scope));
+        await Task.Delay(350,timeout.Token);
+        Assert.False(next.IsCompleted);
+        Assert.Equal(CommitStatus.Committed,store.Commit(scope,new(0),new(10),[admitted!],[new(0,10,RangeKind.Event)]).Status);
+        Assert.True(await next.WaitAsync(timeout.Token));
+        Assert.Equal(scope.ProjectId.ToString(),Assert.Single(stream.Current.Records).Event!.Identity.Scope.ProjectId);
+        Assert.Equal(10,stream.Current.NextOffset);
+        await connection.InvokeAsync("Acknowledge",10L,timeout.Token);
+        Assert.Equal(HttpStatusCode.Accepted,await Send(Event(10),ingestToken));
+        Assert.True(ingress.TryRead(out var recovered));
+        Assert.Equal(CommitStatus.Committed,store.Commit(scope,new(10),new(20),[recovered!],[new(10,20,RangeKind.Event)]).Status);
+        Assert.True(await stream.MoveNextAsync());
+        Assert.Equal(20,stream.Current.NextOffset);
+        await connection.InvokeAsync("Acknowledge",20L,timeout.Token);
+        var raw=await client.GetStringAsync("/snapshot",timeout.Token);
+        Assert.DoesNotContain(marker,raw);
+        Assert.DoesNotContain(foreign.ProjectId.ToString(),raw);
+        foreach(var file in Directory.EnumerateFiles(root,"db.sqlite*"))
+            Assert.DoesNotContain(marker,System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file)));
+        Assert.True(store.VerifyCoverage(scope));Assert.True(store.VerifyCoverage(foreign));
+        ingestGrant.Revoke();
+        Assert.Equal(HttpStatusCode.Unauthorized,await Send(Event(20),ingestToken));
+        Assert.False(ingress.TryRead(out _));Assert.Equal(20,store.GetCursor(scope));
+    }
+
+    [Fact]
+    public async Task ConcurrentCommitsAndReconnectPreserveAllRangesAcrossMultipleProjects()
+    {
+        var store=Store();
+        var foreign=new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation);
+        Commit(store,0);Commit(store,0,foreign);
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant,ackTimeout:TimeSpan.FromSeconds(20));
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var client=new HttpClient{BaseAddress=host.Address};
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        var snapshot=await client.GetFromJsonAsync<FeedPage>("/snapshot",timeout.Token);
+        Assert.Equal(10,snapshot!.HighWatermark);
+        long cursor=snapshot.NextOffset;
+        var starts=new List<long>();
+        var writer=Task.Run(async ()=>
+        {
+            for(int i=1;i<=128;i++)
+            {
+                if(i%7==0)
+                    Assert.Equal(CommitStatus.Committed,store.Commit(scope,new(i*10),new(i*10+10),[],[new(i*10,i*10+10,RangeKind.InvalidJson)]).Status);
+                else Commit(store,i*10);
+                if(i%8==0)Commit(store,store.GetCursor(foreign),foreign);
+                await Task.Delay(8,timeout.Token);
+            }
+        },timeout.Token);
+        try
+        {
+            for(int attempt=0;attempt<2;attempt++)
+            {
+                await using var connection=Connect(host.Address,token,HttpTransportType.LongPolling);
+                await connection.StartAsync(timeout.Token);
+                await using var stream=connection.StreamAsync<FeedPage>("Subscribe",cursor,timeout.Token).GetAsyncEnumerator(timeout.Token);
+                while(cursor<1290)
+                {
+                    Assert.True(await stream.MoveNextAsync());
+                    var page=stream.Current;
+                    Assert.InRange(page.Records.Count,1,CommittedFeed.MaxPage);
+                    foreach(var record in page.Records)
+                    {
+                        Assert.Equal(cursor,record.Start);Assert.Equal(cursor+10,record.End);
+                        if(cursor/10%7==0){Assert.Equal(RangeKind.InvalidJson,record.Kind);Assert.Null(record.Event);}
+                        else {Assert.Equal(RangeKind.Event,record.Kind);Assert.Equal(scope.ProjectId.ToString(),record.Event!.Identity.Scope.ProjectId);}
+                        starts.Add(cursor);cursor=record.End;
+                    }
+                    Assert.Equal(cursor,page.NextOffset);Assert.True(page.HighWatermark>=cursor);
+                    await connection.InvokeAsync("Acknowledge",cursor,timeout.Token);
+                    if(attempt==0)break; // disconnect at the last applied page while writes continue
+                }
+            }
+            await writer;
+        }
+        finally{timeout.Cancel();try{await writer;}catch(OperationCanceledException){}}
+        Assert.Equal(Enumerable.Range(1,128).Select(i=>(long)i*10),starts);
+        Assert.Equal(1290,cursor);Assert.Equal(cursor,store.GetCursor(scope));
+        Assert.True(store.VerifyCoverage(scope));Assert.True(store.VerifyCoverage(foreign));
+    }
+
     private sealed class ManualClock(DateTimeOffset initial):TimeProvider
     {
         private long ticks=initial.UtcTicks;
