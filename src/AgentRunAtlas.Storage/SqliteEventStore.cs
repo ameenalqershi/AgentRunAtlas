@@ -36,14 +36,17 @@ public sealed class SqliteEventStore
     private const int MaxEvents = 1024;
     private readonly string connectionString;
     private readonly int? maxPages;
+    private readonly int maxEventBytes;
     private readonly Action<bool>? commitProbe;
 
-    public SqliteEventStore(string databasePath, int? maxPages = null) : this(databasePath, maxPages, null) { }
+    public SqliteEventStore(string databasePath, int? maxPages = null, int maxEventBytes = EventJson.MaxBytes) : this(databasePath, maxPages, null, maxEventBytes) { }
 
-    internal SqliteEventStore(string databasePath, int? maxPages, Action<bool>? commitProbe)
+    internal SqliteEventStore(string databasePath, int? maxPages, Action<bool>? commitProbe, int maxEventBytes = EventJson.MaxBytes)
     {
         if (maxPages is < 16) throw new ArgumentOutOfRangeException(nameof(maxPages));
         this.maxPages = maxPages;
+        if(maxEventBytes is <1 or >EventJson.MaxBytes)throw new ArgumentOutOfRangeException(nameof(maxEventBytes));
+        this.maxEventBytes=maxEventBytes;
         this.commitProbe = commitProbe;
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         if (!Path.IsPathFullyQualified(databasePath)) throw new ArgumentException("A trusted absolute database path is required.");
@@ -279,9 +282,10 @@ public sealed class SqliteEventStore
             throw new ArgumentException("Invalid source range.");
         if (nextCursor-expectedCursor > 16L*1024*1024 || events.Count > MaxEvents || coverage.Count is < 1 or > 4096)
             throw new ArgumentException("Batch outside bounds.");
-        var snapshot = events.ToArray();
-        var ranges = coverage.ToArray();
-        if (snapshot.Length > MaxEvents || ranges.Length is < 1 or > 4096) throw new ArgumentException("Batch outside bounds.");
+        // Count is a hint, not a guarantee for a caller-owned mutable collection.
+        var snapshot = BoundedSnapshot(events,MaxEvents);
+        var ranges = BoundedSnapshot(coverage,4096);
+        if (ranges.Length==0) throw new ArgumentException("Batch outside bounds.");
         long position=expectedCursor;
         int accepted=0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -309,7 +313,7 @@ public sealed class SqliteEventStore
             if (value is null || !scope.Contains(value.Key)) throw new ArgumentException("Event identity outside source scope.");
             var dto = EventNormalizer.ToContract(value);
             var payload = EventJson.Serialize(dto);
-            if (payload.Length > EventJson.MaxBytes) throw new ArgumentException("Metadata exceeds storage bound.");
+            if (payload.Length > maxEventBytes) throw new ArgumentException("Metadata exceeds storage bound.");
             hash.AppendData(EventJson.Serialize(dto with { IngestedAt = DateTimeOffset.UnixEpoch }));
             hash.AppendData(new byte[] { 10 });
             rows.Add((value, payload));
@@ -374,6 +378,17 @@ public sealed class SqliteEventStore
         tx.Commit();
         commitProbe?.Invoke(true);
         return new(CommitStatus.Committed,nextCursor,next.DiscardingOversizedRecord);
+    }
+
+    private static T[] BoundedSnapshot<T>(IEnumerable<T> source,int maximum)
+    {
+        var items=new List<T>();
+        foreach(var item in source)
+        {
+            if(items.Count==maximum)throw new ArgumentException("Batch outside bounds.");
+            items.Add(item);
+        }
+        return items.ToArray();
     }
 
     // Recheck the bounded replay range against the receipt's claimed contents, ignoring

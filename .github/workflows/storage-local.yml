@@ -22,4 +22,20 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj --locked-mode
       - run: dotnet build tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj -c Release --no-restore
-      - run: dotnet test tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj -c Release --no-build --no-restore
+      - run: dotnet test tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj -c Release --no-build --no-restore --collect "XPlat Code Coverage" --results-directory coverage -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura
+      - name: Report storage coverage
+        shell: pwsh
+        run: |
+          $file = @(Get-ChildItem coverage -Recurse -Filter coverage.cobertura.xml)
+          if ($file.Count -ne 1) { throw "Expected one coverage report" }
+          [xml]$report = Get-Content $file[0].FullName -Raw
+          $module = @($report.coverage.packages.package | Where-Object { $_.name -eq 'AgentRunAtlas.Storage' })
+          if ($module.Count -ne 1) { throw "Storage coverage missing" }
+          Write-Host ("Storage coverage: lines {0}; branches {1}" -f $module[0].'line-rate', $module[0].'branch-rate')
+          if ($module[0].'line-rate' -ne '1' -or $module[0].'branch-rate' -ne '1') { Write-Warning "Owner completion gate not met." }
+      - name: Retain raw coverage evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: storage-coverage-${{ runner.os }}
+          path: coverage/**/coverage.*
+          if-no-files-found: error

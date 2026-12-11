@@ -236,6 +236,166 @@ public sealed class JsonlReaderTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new LogCursor(Other, -1));
     }
 
+    [Fact]
+    public async Task Cancellation_during_read_and_during_commit_preserves_the_durable_cursor()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var source = new ReadHookStream(Encoding.UTF8.GetBytes("{}\n{}\n"), _ => cancellation.Cancel());
+        var committer = new TestCommitter();
+        var cursor = new LogCursor(Other);
+        var reader = new IncrementalJsonlReader(new(readBufferBytes: 1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await reader.ReadAndCommitAsync(source, Other, cursor, committer, cancellation.Token));
+        Assert.Null(committer.Committed);
+        Assert.Equal(0, cursor.Offset);
+
+        using var commitCancellation = new CancellationTokenSource();
+        using var nextSource = Source("{}\n");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockedCommitter = new TestCommitter { Gate = gate.Task };
+        var task = reader.ReadAndCommitAsync(nextSource, Other, cursor, blockedCommitter, commitCancellation.Token).AsTask();
+        commitCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.Null(blockedCommitter.Committed);
+        Assert.Single((await reader.ReadBatchAsync(nextSource, Other, cursor)).Records);
+    }
+
+    [Fact]
+    public async Task Mid_read_truncation_discards_uncommitted_records_and_requires_new_generation()
+    {
+        using var source = new ReadHookStream(Encoding.UTF8.GetBytes("{}\n{}\n"), stream => stream.SetLength(2));
+        var cursor = new LogCursor(Other);
+        var batch = await new IncrementalJsonlReader(new(readBufferBytes: 3)).ReadBatchAsync(source, Other, cursor);
+        Assert.True(batch.RequiresNewGeneration);
+        Assert.Equal(cursor, batch.ProposedCursor);
+        Assert.Empty(batch.Records);
+        Assert.Equal(LogProblemKind.SourceChangedDuringRead, Assert.Single(batch.Problems).Kind);
+    }
+
+    [Fact]
+    public async Task Unexpected_early_eof_is_a_source_change_instead_of_a_poll_loop()
+    {
+        using var source = new EarlyEndStream(Encoding.UTF8.GetBytes("{}\n"));
+        var cursor = new LogCursor(Other);
+        var batch = await new IncrementalJsonlReader().ReadBatchAsync(source, Other, cursor);
+        Assert.True(batch.RequiresNewGeneration);
+        Assert.Equal(cursor, batch.ProposedCursor);
+        Assert.Empty(batch.Records);
+    }
+
+    [Fact]
+    public async Task Appends_during_read_are_deferred_to_the_next_snapshot_without_loss()
+    {
+        using var source = new ReadHookStream(Encoding.UTF8.GetBytes("{}\n"), stream =>
+        {
+            var position = stream.Position;
+            stream.Position = stream.Length;
+            stream.Write(Encoding.UTF8.GetBytes("{\"n\":2}\n"));
+            stream.Position = position;
+        });
+        var reader = new IncrementalJsonlReader();
+        var first = await reader.ReadBatchAsync(source, Other, new(Other));
+        Assert.Single(first.Records);
+        Assert.Equal(3, first.ProposedCursor.Offset);
+        var second = await reader.ReadBatchAsync(source, Other, first.ProposedCursor);
+        Assert.Equal("{\"n\":2}", Encoding.UTF8.GetString(Assert.Single(second.Records).Utf8.Span));
+    }
+
+    [Fact]
+    public async Task Dense_records_cross_many_batches_without_duplicates_or_missing_offsets()
+    {
+        const int count = 10_000;
+        using var source = Source(string.Concat(Enumerable.Range(0, count).Select(n => $"{{\"n\":{n}}}\n")));
+        var reader = new IncrementalJsonlReader(new(maxRecordBytes: 32, maxBatchBytes: 127, maxRecords: 7, readBufferBytes: 13));
+        var cursor = new LogCursor(Other);
+        var expected = 0;
+        long previousEnd = 0;
+        while (cursor.Offset < source.Length)
+        {
+            var batch = await reader.ReadBatchAsync(source, Other, cursor);
+            Assert.Empty(batch.Problems);
+            Assert.InRange(batch.Records.Count, 1, 7);
+            foreach (var record in batch.Records)
+            {
+                Assert.Equal(previousEnd, record.StartOffset);
+                Assert.Equal($"{{\"n\":{expected++}}}", Encoding.UTF8.GetString(record.Utf8.Span));
+                previousEnd = record.EndOffset;
+            }
+            Assert.True(batch.ProposedCursor.Offset > cursor.Offset);
+            cursor = batch.ProposedCursor;
+        }
+        Assert.Equal(count, expected);
+        Assert.Equal(source.Length, previousEnd);
+    }
+
+    [Fact]
+    public async Task File_replacement_at_the_same_path_and_size_uses_the_new_generation()
+    {
+        var directory = Directory.CreateTempSubdirectory("agentrunatlas-rotation-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "source.jsonl");
+            var replacement = Path.Combine(directory.FullName, "replacement.jsonl");
+            await File.WriteAllTextAsync(path, "{\"n\":1}\n", new UTF8Encoding(false));
+            var reader = new IncrementalJsonlReader();
+            LogCursor cursor;
+            await using (var stream = File.OpenRead(path))
+                cursor = (await reader.ReadBatchAsync(stream, Other, new(Other))).ProposedCursor;
+            await File.WriteAllTextAsync(replacement, "{\"n\":2}\n", new UTF8Encoding(false));
+            Assert.Equal(new FileInfo(path).Length, new FileInfo(replacement).Length);
+            File.Move(replacement, path, overwrite: true);
+            await using var next = File.OpenRead(path);
+            var batch = await reader.ReadBatchAsync(next, Session, cursor);
+            Assert.Equal(Session, batch.ProposedCursor.Generation);
+            Assert.Equal("{\"n\":2}", Encoding.UTF8.GetString(Assert.Single(batch.Records).Utf8.Span));
+            Assert.Equal(LogProblemKind.SourceRotated, Assert.Single(batch.Problems).Kind);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("{}\n", 2, true)]
+    [InlineData("{}\r\n", 3, true)]
+    [InlineData("{}\r\n", 2, false)]
+    public async Task Exact_record_limit_is_deterministic(string text, int limit, bool accepted)
+    {
+        using var source = Source(text);
+        var reader = new IncrementalJsonlReader(new(maxRecordBytes: limit, maxBatchBytes: 16, readBufferBytes: 1));
+        var batch = await reader.ReadBatchAsync(source, Other, new(Other));
+        Assert.Equal(accepted ? 1 : 0, batch.Records.Count);
+        Assert.Equal(text.Length, batch.ProposedCursor.Offset);
+        if (!accepted) Assert.Equal(LogProblemKind.RecordTooLarge, Assert.Single(batch.Problems).Kind);
+    }
+
+    private sealed class ReadHookStream : MemoryStream
+    {
+        private readonly Action<ReadHookStream> afterFirstRead;
+        private bool invoked;
+
+        public ReadHookStream(byte[] content, Action<ReadHookStream> afterFirstRead)
+        {
+            Write(content);
+            Position = 0;
+            this.afterFirstRead = afterFirstRead;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = await base.ReadAsync(buffer, cancellationToken);
+            if (!invoked)
+            {
+                invoked = true;
+                afterFirstRead(this);
+            }
+            return count;
+        }
+    }
+
+    private sealed class EarlyEndStream(byte[] content) : MemoryStream(content)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => new(0);
+    }
+
     private sealed class TestCommitter : ILogBatchCommitter
     {
         public bool Fail { get; set; }

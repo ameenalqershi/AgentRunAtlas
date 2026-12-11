@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using AgentRunAtlas.Domain;
 
@@ -29,8 +30,9 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
                 0, false, true, requiresNewGeneration: true);
 
         stream.Seek(active.Offset, SeekOrigin.Begin);
-        var readBuffer = new byte[options.ReadBufferBytes];
-        var lineBuffer = new byte[options.MaxRecordBytes];
+        using var buffers = new ReadBuffers(options);
+        var readBuffer = buffers.Read;
+        var lineBuffer = buffers.Line;
         var position = active.Offset;
         var safeOffset = active.Offset;
         var lineStart = active.Offset;
@@ -43,8 +45,10 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var remaining = Math.Min(snapshotLength - position, options.MaxBatchBytes - (position - active.Offset));
-            var count = await stream.ReadAsync(readBuffer.AsMemory(0, (int)Math.Min(readBuffer.Length, remaining)), cancellationToken);
-            if (count == 0) break;
+            var count = await stream.ReadAsync(readBuffer.AsMemory(0, (int)Math.Min(options.ReadBufferBytes, remaining)), cancellationToken);
+            if (count == 0)
+                return new(cursor, cursor, [], [new(LogProblemKind.SourceChangedDuringRead, active.Offset, position)],
+                    (int)(position - active.Offset), false, true, requiresNewGeneration: true);
             for (var i = 0; i < count && handledLines < options.MaxRecords; i++)
             {
                 var value = readBuffer[i];
@@ -67,7 +71,7 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
                     lineStart = safeOffset = position;
                     handledLines++;
                 }
-                else if (lineLength < lineBuffer.Length)
+                else if (lineLength < options.MaxRecordBytes)
                 {
                     lineBuffer[lineLength++] = value;
                 }
@@ -136,5 +140,18 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
         }
         catch (JsonException) { return LogProblemKind.InvalidJson; }
         catch (InvalidOperationException) { return LogProblemKind.InvalidEncoding; }
+    }
+
+    private sealed class ReadBuffers(JsonlReaderOptions options) : IDisposable
+    {
+        public byte[] Read { get; } = ArrayPool<byte>.Shared.Rent(options.ReadBufferBytes);
+        public byte[] Line { get; } = ArrayPool<byte>.Shared.Rent(options.MaxRecordBytes);
+
+        public void Dispose()
+        {
+            // Source payloads must not be visible to the next pool borrower, even after cancellation.
+            ArrayPool<byte>.Shared.Return(Read, clearArray: true);
+            ArrayPool<byte>.Shared.Return(Line, clearArray: true);
+        }
     }
 }

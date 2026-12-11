@@ -57,8 +57,8 @@ public sealed class LargeJsonlReaderTests(ITestOutputHelper output)
             Assert.Equal(length - 6, rejectedBytes);
             Assert.Equal(length, cursor.Offset);
             Assert.False(cursor.DiscardingOversizedRecord);
-            Assert.True(peakManaged - baseline < 64L * 1024 * 1024, "Managed memory growth exceeded the 64 MiB test bound.");
             output.WriteLine($"Synthetic sparse file: {length} bytes; batches: {batchCount}; records: {recordCount}; explicit gap bytes: {rejectedBytes}; peak managed growth: {peakManaged - baseline} bytes.");
+            Assert.True(peakManaged - baseline < 64L * 1024 * 1024, "Managed memory growth exceeded the 64 MiB test bound.");
         }
         finally { directory.Delete(recursive: true); }
     }

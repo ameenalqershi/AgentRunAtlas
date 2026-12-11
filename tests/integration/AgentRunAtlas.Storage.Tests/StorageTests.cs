@@ -441,4 +441,144 @@ public sealed class StorageTests : IDisposable
         }
         Assert.False(store.VerifyCoverage(scope));
     }
+    [Fact]
+    public void EmptyProjectionInvalidBoundsAndDatabaseOpenFailureAreExplicit()
+    {
+        var store=new SqliteEventStore(Db);
+        Assert.Null(store.GetSessionObservation(scope,session));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SourceScope(scope.DeviceId,scope.ProjectId,(AgentProvider)99,scope.Generation));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SqliteEventStore(Db,15));
+        Assert.Throws<ArgumentException>(()=>new SqliteEventStore("relative.sqlite"));
+        Assert.Throws<SqliteException>(()=>new SqliteEventStore(Path.Combine(root,"missing","db.sqlite")));
+        foreach(var (from,limit) in new[]{(-1L,1),(0L,0),(0L,4097)})
+            Assert.Throws<ArgumentOutOfRangeException>(()=>store.GetRanges(scope,from,limit));
+        foreach(var (from,limit) in new[]{(-1L,1),(0L,0),(0L,1025)})
+            Assert.Throws<ArgumentOutOfRangeException>(()=>store.ReadCommittedPage(scope,from,limit));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(-1),new(1),[],[new(-1,1,RangeKind.InvalidJson)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(0),[],[]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0,true),new(1),[],[new(0,1,RangeKind.OversizedRecord)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(16L*1024*1024+1),[],[new(0,16L*1024*1024+1,RangeKind.InvalidJson)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),Enumerable.Repeat(Event(0),1025).ToArray(),[new(0,1,RangeKind.Event)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),[],Enumerable.Repeat(new SourceRange(0,1,RangeKind.InvalidJson),4097).ToArray()));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),[],[new(0,1,(RangeKind)99)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1,true),[],[new(0,1,RangeKind.InvalidJson)]));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
+
+    [Theory]
+    [InlineData("UPDATE events SET payload=x'7b7d'")]
+    [InlineData("UPDATE events SET event_key='bad'")]
+    [InlineData("UPDATE events SET session_id='bad'")]
+    [InlineData("UPDATE ranges SET kind=2 WHERE start=0")]
+    [InlineData("DELETE FROM ranges WHERE start=10")]
+    [InlineData("UPDATE ranges SET end=30 WHERE start=10")]
+    [InlineData("UPDATE ranges SET kind=99 WHERE start=10")]
+    [InlineData("UPDATE ranges SET end=10 WHERE start=10")]
+    public void CorruptCommittedRowsNeverReachClient(string mutation)
+    {
+        var store=new SqliteEventStore(Db);
+        var ranges=new SourceRange[]{new(0,10,RangeKind.Event),new(10,20,RangeKind.InvalidJson)};
+        Assert.Equal(CommitStatus.Committed,store.Commit(scope,new(0),new(20),[Event(0)],ranges).Status);
+        ExecuteQualificationSql(mutation);
+        Assert.Throws<InvalidDataException>(()=>store.ReadCommittedPage(scope,0,32));
+        Assert.Throws<InvalidDataException>(()=>store.Commit(scope,new(0),new(20),[Event(0)],ranges));
+        Assert.Equal(20,store.GetCursor(scope));
+    }
+    [Fact]
+    public void InvalidLegacyOversizedPayloadRollsBackSchemaMigration()
+    {
+        var store=new SqliteEventStore(Db);Commit(store,scope,0,10,[Event(0)]);
+        ExecuteQualificationSql("DROP TABLE work_observations; PRAGMA user_version=2; UPDATE events SET payload=zeroblob(100000);");
+        Assert.Throws<InvalidDataException>(()=>new SqliteEventStore(Db));
+        using var db=new SqliteConnection($"Data Source={Db};Pooling=False");db.Open();
+        using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";Assert.Equal(2L,cmd.ExecuteScalar());
+    }
+    private void ExecuteQualificationSql(string sql)
+    {
+        using var db=new SqliteConnection($"Data Source={Db};Pooling=False");db.Open();
+        using var cmd=db.CreateCommand();cmd.CommandText=sql;cmd.ExecuteNonQuery();
+    }
+    [Fact]
+    public void RejectsNullEventAndUnknownSchema()
+    {
+        var store=new SqliteEventStore(Db);
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[null!],[new(0,10,RangeKind.Event)]));
+        Assert.Equal(0,store.GetCursor(scope));
+        ExecuteQualificationSql("PRAGMA user_version=999");
+        Assert.Throws<InvalidOperationException>(()=>new SqliteEventStore(Db));
+    }
+    [Fact]
+    public void ExistingDatabaseCannotBeOpenedBelowItsAllocatedPageCount()
+    {
+        var store=new SqliteEventStore(Db);
+        ExecuteQualificationSql("CREATE TABLE fixture_padding(data BLOB); INSERT INTO fixture_padding VALUES(zeroblob(1048576));");
+        Assert.Throws<InvalidOperationException>(()=>new SqliteEventStore(Db,16));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
+    [Fact]
+    public void ReplayRejectsExtraRangesAndEventOnRejectedRange()
+    {
+        var store=new SqliteEventStore(Db);
+        SourceRange[] ranges=[new(0,10,RangeKind.Event),new(10,20,RangeKind.InvalidJson)];
+        store.Commit(scope,new(0),new(20),[Event(0)],ranges);
+        ExecuteQualificationSql("INSERT INTO ranges SELECT scope,15,20,3 FROM cursors");
+        Assert.Throws<InvalidDataException>(()=>store.Commit(scope,new(0),new(20),[Event(0)],ranges));
+        ExecuteQualificationSql("DELETE FROM ranges WHERE start=15; INSERT INTO events SELECT 'extra',scope,session_id,10,payload FROM events WHERE position=0");
+        Assert.Throws<InvalidDataException>(()=>store.Commit(scope,new(0),new(20),[Event(0)],ranges));
+    }
+    [Fact]
+    public void ReplayRejectsValidButAlteredNormalizedPayload()
+    {
+        var store=new SqliteEventStore(Db);
+        var original=Event(0);Commit(store,scope,0,10,[original]);
+        var altered=AgentRunAtlas.Contracts.EventJson.Serialize(AgentRunAtlas.Application.EventNormalizer.ToContract(Event(0,EventKind.SessionIdle)));
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();using var cmd=db.CreateCommand();cmd.CommandText="UPDATE events SET payload=$p";
+            cmd.Parameters.AddWithValue("$p",altered);cmd.ExecuteNonQuery();
+        }
+        Assert.Throws<InvalidDataException>(()=>Commit(store,scope,0,10,[original]));
+    }
+    [Fact]
+    public void ActualEnumerationIsBoundedEvenIfCountIsStale()
+    {
+        var store=new SqliteEventStore(Db);
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),
+            new ChangedList<AgentEvent>(0,Enumerable.Repeat(Event(0),1025)),[new(0,1,RangeKind.Event)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),[],
+            new ChangedList<SourceRange>(1,Enumerable.Repeat(new SourceRange(0,1,RangeKind.InvalidJson),4097))));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),[],
+            new ChangedList<SourceRange>(1,[])));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
+    private sealed class ChangedList<T>(int count,IEnumerable<T> values):IReadOnlyList<T>
+    {
+        public int Count=>count;
+        public T this[int index]=>values.ElementAt(index);
+        public IEnumerator<T> GetEnumerator()=>values.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator();
+    }
+    [Fact]
+    public void OwnerMetadataQuotaDoesNotChangeCursorOrHideExistingEvents()
+    {
+        var value=Event(0);
+        var store=new SqliteEventStore(Db,maxEventBytes:32);
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,10,[value]));
+        Assert.Equal(0,store.GetCursor(scope));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SqliteEventStore(Db,maxEventBytes:0));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SqliteEventStore(Db,maxEventBytes:16385));
+        Assert.Equal(CommitStatus.Committed,Commit(new SqliteEventStore(Db),scope,0,10,[value]).Status);
+        Assert.Single(store.ReadCommittedPage(scope,0,10).Records);
+    }
+    [Fact]
+    public void NonLifecycleEventWithRunDoesNotProduceWorkObservation()
+    {
+        var sk=new SessionKey(scope.DeviceId,scope.ProjectId,scope.Provider,session);
+        var run=new RunKey(sk,new(Guid.NewGuid()));
+        var value=new AgentEvent(SchemaVersion.Current,new(sk,scope.Generation,0),EventKind.Unknown,
+            new(DateTimeOffset.UnixEpoch,DateTimeOffset.UnixEpoch,SourceTimeKind.HostObserved),new(EvidenceKind.Reported),run:run);
+        var store=new SqliteEventStore(Db);
+        Assert.Equal(CommitStatus.Committed,Commit(store,scope,0,10,[value]).Status);
+        Assert.Null(store.GetWorkObservation(scope,run));
+    }
 }

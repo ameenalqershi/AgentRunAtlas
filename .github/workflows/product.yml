@@ -27,5 +27,13 @@ jobs:
         run: dotnet restore AgentRunAtlas.slnx --locked-mode
       - name: Build
         run: dotnet build AgentRunAtlas.slnx -c Release --no-restore
-      - name: Domain and architecture tests
+      - name: Domain, reader and architecture tests
         run: dotnet test AgentRunAtlas.slnx -c Release --no-build --no-restore --logger "trx;LogFileName=product.trx"
+      - name: Preserve test and memory evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: product-results-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: tests/**/TestResults/*.trx
+          if-no-files-found: error
+          retention-days: 14
