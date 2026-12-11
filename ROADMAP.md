@@ -10,3 +10,20 @@ All milestones are planned, not released.
 | v0.6.0 | Authorized coordination | REL-06 |
 | v1.0.0 | Stable platform | REL-10 |
 See [product vision](docs/product-vision.md) and [quality gates](docs/engineering/quality-gates.md). Release only after exact-SHA evidence, required tests and independent review.
+
+## Task coverage and acceptance gates
+
+[Master plan and full 63-task traceability](docs/engineering/master-plan.md) is the planning baseline. Counts include the release gate itself. All tasks remain subject to acceptance; no release is represented as shipped.
+
+| Version | Tasks | Gate |
+|---|---:|---|
+| v0.1.0 | 24 | [REL-01](https://github.com/ameenalqershi/AgentRunAtlas/issues/50) |
+| v0.2.0 | 15 | [REL-02](https://github.com/ameenalqershi/AgentRunAtlas/issues/51) |
+| v0.3.0 | 5 | [REL-03](https://github.com/ameenalqershi/AgentRunAtlas/issues/52) |
+| v0.4.0 | 6 | [REL-04](https://github.com/ameenalqershi/AgentRunAtlas/issues/53) |
+| v0.5.0 | 6 | [REL-05](https://github.com/ameenalqershi/AgentRunAtlas/issues/54) |
+| v0.6.0 | 4 | [REL-06](https://github.com/ameenalqershi/AgentRunAtlas/issues/55) |
+| v1.0.0 | 2 | [REL-10](https://github.com/ameenalqershi/AgentRunAtlas/issues/56) |
+| Post-v1 research | 1 | [FUT-01](https://github.com/ameenalqershi/AgentRunAtlas/issues/59) |
+
+Desktop timing in v0.5 is a proposed alignment with product vision. See the master plan for unresolved gate refinements. Integration writes remain out of v0.5 scope.
