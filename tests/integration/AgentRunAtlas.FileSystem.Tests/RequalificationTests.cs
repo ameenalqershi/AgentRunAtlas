@@ -100,5 +100,162 @@ public sealed class RequalificationTests:IDisposable
             return Convert.ToInt32(query.ExecuteScalar());
         }
     }
+    [Fact]
+    public void InvalidRootAndDisposedMonitorCannotPublish()
+    {
+        Assert.Throws<ArgumentException>(()=>new ProjectFileMonitor("relative"));
+        var path=Source;
+        var file=Path.Combine(path,"file");File.WriteAllText(file,"fixture");
+        Assert.Throws<UnauthorizedAccessException>(()=>new ProjectFileMonitor(file));
+        using var monitor=new ProjectFileMonitor(path);
+        using var journal=Journal();
+        Assert.Throws<ArgumentException>(()=>monitor.RefreshDurable(journal,Guid.Empty));
+        monitor.Dispose();monitor.Dispose();
+        Assert.Throws<ObjectDisposedException>(()=>monitor.Refresh());
+    }
+
+    [Fact]
+    public async Task IncompleteDurableScanRetriesWithoutAdvancingRevision()
+    {
+        var path=Source;
+        using var journal=Journal();
+        using var monitor=new ProjectFileMonitor(path,new(directoryBudget:1));
+        Assert.Equal(1,monitor.RefreshDurable(journal,generation).Revision);
+        var extra=Directory.CreateDirectory(Path.Combine(path,"extra")).FullName;
+        var loop=new MonitorLoop(monitor);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var task=loop.RunDurableJournalAsync(journal,generation,TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(100),cancel.Token);
+        try
+        {
+            await Task.Delay(150,cancel.Token);
+            Assert.Single(journal.ReadRevisions(generation));
+            Directory.Delete(extra);
+            File.WriteAllText(Path.Combine(path,"new"),"new");
+            while(journal.ReadRevisions(generation).Count<2)await Task.Delay(20,cancel.Token);
+            var changes=journal.ReadRevisions(generation).SelectMany(r=>journal.Read(r.BatchId)).ToArray();
+            Assert.Single(changes);Assert.Equal(FileChangeKind.Created,changes[0].Kind);
+        }
+        finally{cancel.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>task);}
+    }
+
+    [Fact]
+    public async Task CallbackLoopValidatesBudgetsAndRejectsConcurrentAdmission()
+    {
+        using var monitor=new ProjectFileMonitor(Source);
+        var loop=new MonitorLoop(monitor);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Func<WatchRefresh,CancellationToken,ValueTask<bool>> deliver=(_,_)=>ValueTask.FromResult(true);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(()=>loop.RunAsync(deliver,TimeSpan.Zero,TimeSpan.FromMilliseconds(100),cancel.Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(()=>loop.RunAsync(deliver,TimeSpan.FromSeconds(6),TimeSpan.FromSeconds(7),cancel.Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(()=>loop.RunAsync(deliver,TimeSpan.FromMilliseconds(100),TimeSpan.FromMilliseconds(20),cancel.Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(()=>loop.RunAsync(deliver,TimeSpan.FromMilliseconds(20),TimeSpan.FromMinutes(6),cancel.Token));
+        var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active=loop.RunAsync(async (_,ct)=>{entered.TrySetResult();await Task.Delay(Timeout.Infinite,ct);return true;},TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(100),cancel.Token);
+        try
+        {
+            await entered.Task.WaitAsync(cancel.Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(()=>loop.RunAsync(deliver,TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(100),cancel.Token));
+        }
+        finally{cancel.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>active);}
+        await loop.RunAsync(deliver,TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(100),cancel.Token);
+    }
+
+    [Fact]
+    public void JournalRejectsCorruptBaselineAndOpeningBelowAllocatedQuota()
+    {
+        using var journal=Journal();using var monitor=new ProjectFileMonitor(Source);
+        File.WriteAllText(Path.Combine(Source,"fixture"),"fixture");
+        Assert.Equal(1,monitor.RefreshDurable(journal,generation).Revision);
+        Execute("UPDATE fs_baselines SET revision=0");
+        Assert.Throws<InvalidDataException>(()=>monitor.RefreshDurable(journal,generation));
+        Execute("DELETE FROM fs_baselines");
+        Assert.Throws<InvalidDataException>(()=>monitor.RefreshDurable(journal,generation));
+        Assert.Single(journal.ReadRevisions(generation));
+        Execute("CREATE TABLE fixture_padding(data BLOB); INSERT INTO fixture_padding VALUES(zeroblob(1048576));");
+        Assert.Throws<InvalidOperationException>(()=>new FileActivityJournal(Db,project,new byte[32],16));
+        Assert.Throws<SqliteException>(()=>new FileActivityJournal(Path.Combine(Root,"missing","db.sqlite"),project,new byte[32]));
+    }
+
+    [Fact]
+    public void IncompleteSnapshotIsRejectedBeforeDatabaseWrite()
+    {
+        using var journal=Journal();
+        var snapshot=new ProjectSnapshot(new(StringComparer.Ordinal),new(StringComparer.Ordinal));
+        Assert.Throws<ArgumentException>(()=>journal.ReconcileSnapshot(generation,Source,snapshot,
+            new WatchRefresh(false,WatchCoverage.PollingOnly,0,false,[])));
+        Assert.Empty(journal.ReadRevisions(generation));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WatcherFailureFallsBackToRealMetadataReconciliation(bool failCreation)
+    {
+        var path=Source;int calls=0;
+        using var monitor=new ProjectFileMonitor(path,null,watchPath=>
+        {
+            if(failCreation&&++calls==1)throw new IOException("Synthetic watcher allocation failure");
+            return new FileSystemWatcher(watchPath);
+        },watcher=>
+        {
+            if(!failCreation&&++calls==1)throw new IOException("Synthetic watcher activation failure");
+            watcher.EnableRaisingEvents=true;
+        });
+        var baseline=monitor.Refresh();
+        Assert.True(baseline.Complete);Assert.Equal(WatchCoverage.PollingOnly,baseline.Coverage);Assert.Equal(0,baseline.WatchCount);
+        Assert.True(monitor.NeedsRefresh);
+        File.WriteAllText(Path.Combine(path,"new"),"fixture");
+        var recovered=monitor.Refresh();
+        Assert.True(recovered.Complete);Assert.Equal(WatchCoverage.NativeHints,recovered.Coverage);
+        Assert.Equal(FileChangeKind.Created,Assert.Single(recovered.Activities).Kind);
+    }
+
+    [Fact]
+    public void DirectoryCreatedDuringWatchRegistrationRequiresRescan()
+    {
+        var path=Source;bool first=true;
+        using var monitor=new ProjectFileMonitor(path,null,watchPath=>
+        {
+            if(first){first=false;Directory.CreateDirectory(Path.Combine(path,"new-directory"));}
+            return new FileSystemWatcher(watchPath);
+        },watcher=>watcher.EnableRaisingEvents=true);
+        Assert.False(monitor.Refresh().Complete);Assert.Equal(0,monitor.WatchCount);
+        Assert.True(monitor.NeedsRefresh);
+        var recovered=monitor.Refresh();
+        Assert.True(recovered.Complete);Assert.True(recovered.OverflowRecovery);
+        Assert.Equal(2,recovered.WatchCount);Assert.Empty(recovered.Activities);
+    }
+
+    [Fact]
+    public async Task ActualSqliteFullRetriesDurableBaselineWithoutInventingChanges()
+    {
+        var path=Source;
+        using var journal=new FileActivityJournal(Db,project,new byte[32],16);
+        using var monitor=new ProjectFileMonitor(path);
+        Assert.Equal(1,monitor.RefreshDurable(journal,generation).Revision);
+        for(int i=0;i<600;i++)File.WriteAllText(Path.Combine(path,"f"+i),"fixture");
+        var full=Assert.Throws<SqliteException>(()=>monitor.RefreshDurable(journal,generation));
+        Assert.Equal(13,full.SqliteErrorCode);Assert.Single(journal.ReadRevisions(generation));
+        var loop=new MonitorLoop(monitor);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var task=loop.RunDurableJournalAsync(journal,generation,TimeSpan.FromMilliseconds(20),TimeSpan.FromMilliseconds(100),cancel.Token);
+        try
+        {
+            await Task.Delay(200,cancel.Token);
+            Assert.Single(journal.ReadRevisions(generation));
+            for(int i=1;i<600;i++)File.Delete(Path.Combine(path,"f"+i));
+            while(journal.ReadRevisions(generation).Count<2)await Task.Delay(20,cancel.Token);
+            var changes=journal.ReadRevisions(generation).SelectMany(r=>journal.Read(r.BatchId)).ToArray();
+            Assert.Single(changes);Assert.Equal(FileChangeKind.Created,changes[0].Kind);
+        }
+        finally{cancel.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>task);}
+    }
+
+    private void Execute(string sql)
+    {
+        using var db=new SqliteConnection($"Data Source={Db};Pooling=False");db.Open();
+        using var cmd=db.CreateCommand();cmd.CommandText=sql;cmd.ExecuteNonQuery();
+    }
+
     public void Dispose()=>Directory.Delete(temp,true);
 }

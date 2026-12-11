@@ -7,6 +7,8 @@ public sealed class ProjectFileMonitor : IDisposable
 {
     private readonly string root;
     private readonly WatchPolicy policy;
+    private readonly Func<string,FileSystemWatcher> createWatcher;
+    private readonly Action<FileSystemWatcher> startWatcher;
     private readonly MetadataScanner scanner;
     private readonly LinuxDirectoryIdentity? native;
     private readonly PlatformRootIdentity? platformRoot;
@@ -18,7 +20,12 @@ public sealed class ProjectFileMonitor : IDisposable
     private bool disposed;
 
     public ProjectFileMonitor(string authorizedRoot,WatchPolicy? policy=null)
+        :this(authorizedRoot,policy,static path=>new FileSystemWatcher(path),static watcher=>watcher.EnableRaisingEvents=true){}
+    internal ProjectFileMonitor(string authorizedRoot,WatchPolicy? policy,Func<string,FileSystemWatcher> createWatcher,
+        Action<FileSystemWatcher> startWatcher)
     {
+        ArgumentNullException.ThrowIfNull(createWatcher);ArgumentNullException.ThrowIfNull(startWatcher);
+        this.createWatcher=createWatcher;this.startWatcher=startWatcher;
         ArgumentException.ThrowIfNullOrWhiteSpace(authorizedRoot);
         if(!Path.IsPathFullyQualified(authorizedRoot)) throw new ArgumentException("Absolute owner-approved root required.");
         root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(authorizedRoot));
@@ -80,7 +87,7 @@ public sealed class ProjectFileMonitor : IDisposable
                     MetadataScanner.CheckRoot(full);
                     var pinned=native?.PinDirectory(relative);
                     FileSystemWatcher watcher;
-                    try { watcher=new FileSystemWatcher(pinned is null?full:LinuxDirectoryIdentity.HandlePath(pinned)); }
+                    try { watcher=createWatcher(pinned is null?full:LinuxDirectoryIdentity.HandlePath(pinned)); }
                     catch { pinned?.Dispose(); throw; }
                     try
                     {
@@ -89,7 +96,7 @@ public sealed class ProjectFileMonitor : IDisposable
                     watcher.InternalBufferSize=8192;
                         watcher.Created+=Hint; watcher.Changed+=Hint; watcher.Deleted+=Hint; watcher.Renamed+=RenameHint;
                         watcher.Error+=ErrorHint;
-                        watcher.EnableRaisingEvents=true;
+                        startWatcher(watcher);
                         watchers.Add(relative,watcher);
                         if(pinned is not null) pins.Add(relative,pinned);
                     }
