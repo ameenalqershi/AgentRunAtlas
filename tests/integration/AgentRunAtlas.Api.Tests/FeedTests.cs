@@ -399,39 +399,69 @@ public sealed class FeedTests : IDisposable
         Assert.Equal(10,snapshot!.HighWatermark);
         long cursor=snapshot.NextOffset;
         var starts=new List<long>();
+        var firstSubscribed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disconnected=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var offlineCommitted=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resubscribed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var writer=Task.Run(async ()=>
         {
+            await firstSubscribed.Task.WaitAsync(timeout.Token);
             for(int i=1;i<=128;i++)
             {
+                if(i==2)await disconnected.Task.WaitAsync(timeout.Token);
+                if(i==17)
+                {
+                    offlineCommitted.TrySetResult();
+                    await resubscribed.Task.WaitAsync(timeout.Token);
+                }
                 if(i%7==0)
                     Assert.Equal(CommitStatus.Committed,store.Commit(scope,new(i*10),new(i*10+10),[],[new(i*10,i*10+10,RangeKind.InvalidJson)]).Status);
                 else Commit(store,i*10);
                 if(i%8==0)Commit(store,store.GetCursor(foreign),foreign);
-                await Task.Delay(8,timeout.Token);
             }
         },timeout.Token);
+        void Apply(FeedPage page)
+        {
+            Assert.InRange(page.Records.Count,1,CommittedFeed.MaxPage);
+            foreach(var record in page.Records)
+            {
+                Assert.Equal(cursor,record.Start);Assert.Equal(cursor+10,record.End);
+                if(cursor/10%7==0){Assert.Equal(RangeKind.InvalidJson,record.Kind);Assert.Null(record.Event);}
+                else {Assert.Equal(RangeKind.Event,record.Kind);Assert.Equal(scope.ProjectId.ToString(),record.Event!.Identity.Scope.ProjectId);}
+                starts.Add(cursor);cursor=record.End;
+            }
+            Assert.Equal(cursor,page.NextOffset);Assert.True(page.HighWatermark>=cursor);
+        }
         try
         {
-            for(int attempt=0;attempt<2;attempt++)
+            await using(var connection=Connect(host.Address,token,HttpTransportType.LongPolling))
             {
-                await using var connection=Connect(host.Address,token,HttpTransportType.LongPolling);
                 await connection.StartAsync(timeout.Token);
                 await using var stream=connection.StreamAsync<FeedPage>("Subscribe",cursor,timeout.Token).GetAsyncEnumerator(timeout.Token);
+                var next=stream.MoveNextAsync().AsTask();
+                firstSubscribed.TrySetResult();
+                Assert.True(await next.WaitAsync(timeout.Token));
+                Apply(stream.Current);
+                Assert.Equal(20,cursor);
+                await connection.InvokeAsync("Acknowledge",cursor,timeout.Token);
+            }
+            disconnected.TrySetResult();
+            await offlineCommitted.Task.WaitAsync(timeout.Token);
+            Assert.Equal(170,store.GetCursor(scope)); // fifteen ranges committed with no consumer
+            await using(var connection=Connect(host.Address,token,HttpTransportType.LongPolling))
+            {
+                await connection.StartAsync(timeout.Token);
+                await using var stream=connection.StreamAsync<FeedPage>("Subscribe",cursor,timeout.Token).GetAsyncEnumerator(timeout.Token);
+                var next=stream.MoveNextAsync().AsTask();
+                resubscribed.TrySetResult();
+                Assert.True(await next.WaitAsync(timeout.Token));
+                Apply(stream.Current);
+                await connection.InvokeAsync("Acknowledge",cursor,timeout.Token);
                 while(cursor<1290)
                 {
                     Assert.True(await stream.MoveNextAsync());
-                    var page=stream.Current;
-                    Assert.InRange(page.Records.Count,1,CommittedFeed.MaxPage);
-                    foreach(var record in page.Records)
-                    {
-                        Assert.Equal(cursor,record.Start);Assert.Equal(cursor+10,record.End);
-                        if(cursor/10%7==0){Assert.Equal(RangeKind.InvalidJson,record.Kind);Assert.Null(record.Event);}
-                        else {Assert.Equal(RangeKind.Event,record.Kind);Assert.Equal(scope.ProjectId.ToString(),record.Event!.Identity.Scope.ProjectId);}
-                        starts.Add(cursor);cursor=record.End;
-                    }
-                    Assert.Equal(cursor,page.NextOffset);Assert.True(page.HighWatermark>=cursor);
+                    Apply(stream.Current);
                     await connection.InvokeAsync("Acknowledge",cursor,timeout.Token);
-                    if(attempt==0)break; // disconnect at the last applied page while writes continue
                 }
             }
             await writer;
