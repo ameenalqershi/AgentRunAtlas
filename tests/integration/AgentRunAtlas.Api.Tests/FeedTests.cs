@@ -273,6 +273,49 @@ public sealed class FeedTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task SingleConnectionCannotOpenTwoSubscriptionsOrAcknowledgeWithoutCredit()
+    {
+        var store=Store();Commit(store,0);
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant,ackTimeout:TimeSpan.FromSeconds(30));
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var connection=Connect(host.Address,token);
+        await connection.StartAsync(timeout.Token);
+        await Assert.ThrowsAsync<HubException>(()=>connection.InvokeAsync("Acknowledge",10L,timeout.Token));
+        await using var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await stream.MoveNextAsync());
+        await using(var second=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token))
+        {
+            var rejected=await Assert.ThrowsAsync<HubException>(async()=>await second.MoveNextAsync());
+            Assert.Contains("Only one subscription",rejected.Message);
+        }
+        await connection.InvokeAsync("Acknowledge",10L,timeout.Token);
+        Commit(store,10);
+        Assert.True(await stream.MoveNextAsync());
+        Assert.Equal(20,stream.Current.NextOffset);
+    }
+
+    [Fact]
+    public async Task EmptyFeedWaitsForCommittedDataInsteadOfPublishingEmptyPage()
+    {
+        var store=Store();
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant);
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var connection=Connect(host.Address,token);
+        await connection.StartAsync(timeout.Token);
+        await using var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        var next=stream.MoveNextAsync().AsTask();
+        await Task.Delay(600,timeout.Token);
+        Assert.False(next.IsCompleted);
+        Commit(store,0);
+        Assert.True(await next.WaitAsync(timeout.Token));
+        Assert.Single(stream.Current.Records);
+        Assert.Equal(10,stream.Current.NextOffset);
+        await connection.InvokeAsync("Acknowledge",10L,timeout.Token);
+    }
+
     private sealed class ManualClock(DateTimeOffset initial):TimeProvider
     {
         private long ticks=initial.UtcTicks;
