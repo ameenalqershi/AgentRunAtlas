@@ -1,0 +1,36 @@
+name: Plan import validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planning:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/integration/AgentRunAtlas.Planning.Tests/AgentRunAtlas.Planning.Tests.csproj --locked-mode
+      - run: dotnet test tests/integration/AgentRunAtlas.Planning.Tests/AgentRunAtlas.Planning.Tests.csproj -c Release --no-restore --collect "XPlat Code Coverage" --results-directory coverage/planning
+      - name: Check planning module coverage
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem coverage/planning -Recurse -Filter coverage.cobertura.xml)
+          if ($files.Count -lt 1) { throw "Missing coverage evidence" }
+          [xml]$report = Get-Content $files[0].FullName -Raw
+          $module = @($report.coverage.packages.package | Where-Object { $_.name -eq 'AgentRunAtlas.Planning' })
+          if ($module.Count -ne 1) { throw "Planning coverage missing" }
+          $line = [double]::Parse($module[0].'line-rate', [Globalization.CultureInfo]::InvariantCulture)
+          $branch = [double]::Parse($module[0].'branch-rate', [Globalization.CultureInfo]::InvariantCulture)
+          Write-Host ("Planning coverage: lines {0:P2}; branches {1:P2}" -f $line, $branch)
+          if ($line -lt 0.98 -or $branch -lt 0.90) { throw "Planning coverage regression" }
