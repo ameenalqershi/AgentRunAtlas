@@ -1,0 +1,7 @@
+flowchart TD
+ A["Synthetic Claude and Codex fixtures"] --> B["Run local watch ingestion store API and UI"]
+ B --> C{"Both sessions and restart behavior correct?"}
+ C -->|Yes| D["Capture end to end acceptance receipts"]
+ C -->|No| E["Report failing stage and retain artifacts"]
+ D --> F["Reproduce at same SHA before release"]
+ E --> G["Keep incomplete or blocked with evidence"]

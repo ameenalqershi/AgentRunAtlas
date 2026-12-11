@@ -1,0 +1,17 @@
+flowchart TD
+ subgraph Sources[Approved local sources]
+ C[Claude logs]
+ X[Codex logs]
+ F[Filesystem events]
+ end
+ C --> R[Bounded adapters]
+ X --> R
+ F --> R
+ R --> P[Parse and redact]
+ P --> D[Domain event and scoped identity]
+ D --> A[Application ingestion port]
+ A --> S[(SQLite event cursor projection transaction)]
+ S -->|Committed watermark| H[ASP.NET Core API and SignalR]
+ H --> U[React Web Studio]
+ S -->|Failure| B[Rollback and bounded retry]
+ B --> R

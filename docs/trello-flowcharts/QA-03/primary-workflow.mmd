@@ -1,0 +1,7 @@
+flowchart TD
+ A["Pinned dataset and resource budget"] --> B["Execute controlled session load and measure latency RSS"]
+ B --> C{"Benchmark run valid and comparable?"}
+ C -->|Yes| D["Save raw results and distribution"]
+ C -->|No| E["Invalidate noisy run and document reason"]
+ D --> F["Compare reference without unproven claims"]
+ E --> G["Keep incomplete or blocked with evidence"]

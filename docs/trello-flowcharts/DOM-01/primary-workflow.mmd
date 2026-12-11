@@ -1,0 +1,7 @@
+flowchart TD
+ A["Provider identity and source event"] --> B["Validate scope schema version timestamp and event ID"]
+ B --> C{"Identity and event envelope valid?"}
+ C -->|Yes| D["Construct immutable normalized event"]
+ C -->|No| E["Reject with sanitized diagnostic"]
+ D --> F["Persist with source provenance"]
+ E --> G["Keep incomplete or blocked with evidence"]

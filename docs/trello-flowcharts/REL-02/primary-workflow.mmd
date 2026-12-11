@@ -1,0 +1,7 @@
+flowchart TD
+ A["Parity candidate with cross platform and benchmark receipts"] --> B["Validate scope exclusions upgrade and parity"]
+ B --> C{"All parity release gates passed?"}
+ C -->|Yes| D["Publish versioned artifacts and migration notes"]
+ C -->|No| E["Block release for incomplete parity"]
+ D --> F["Reproduce install and rollback"]
+ E --> G["Keep incomplete or blocked with evidence"]

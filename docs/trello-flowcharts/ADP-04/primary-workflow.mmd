@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized pi extension lifecycle event"] --> B["Map session tool and task metadata with bounded timeout"]
+ B --> C{"Relay reachable and scoped?"}
+ C -->|Yes| D["Submit sanitized normalized event"]
+ C -->|No| E["Preserve agent execution and record delivery gap"]
+ D --> F["Observe settled or shutdown without false completion"]
+ E --> G["Keep incomplete or blocked with evidence"]

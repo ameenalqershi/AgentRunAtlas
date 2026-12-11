@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized dashboard snapshot and live updates"] --> B["Reduce events by session identity and sequence"]
+ B --> C{"Stream contiguous and data fresh?"}
+ C -->|Yes| D["Render session tool and activity evidence"]
+ C -->|No| E["Show stale offline or partial state"]
+ D --> F["Reconnect and reconcile from checkpoint"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,7 @@
+flowchart TD
+ A["Declared or inferred graph and activity"] --> B["Compute layout and overlay evidence"]
+ B --> C{"Graph and source revision valid?"}
+ C -->|Yes| D["Render nodes edges zoom pan and filters"]
+ C -->|No| E["Show missing graph or validation errors"]
+ D --> F["Preserve positions and update overlays"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,7 @@
+flowchart TD
+ A["Desktop launch or tray action"] --> B["Resolve owned local host and loopback endpoint"]
+ B --> C{"Host identity and connection valid?"}
+ C -->|Yes| D["Open dashboard and manage owned lifecycle"]
+ C -->|No| E["Show connection failure without killing other processes"]
+ D --> F["Close or detach owned host safely"]
+ E --> G["Keep incomplete or blocked with evidence"]

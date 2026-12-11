@@ -1,0 +1,7 @@
+flowchart TD
+ A["MCP client and read only tool invocation"] --> B["Validate tool schema project scope and pagination"]
+ B --> C{"Tool allowed and client authorized?"}
+ C -->|Yes| D["Return bounded evidence query result"]
+ C -->|No| E["Reject mutation or unauthorized scope"]
+ D --> F["Record sanitized receipt and cursor"]
+ E --> G["Keep incomplete or blocked with evidence"]

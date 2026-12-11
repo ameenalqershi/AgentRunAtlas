@@ -1,0 +1,7 @@
+flowchart TD
+ A["Pinned Git diff and Roslyn workspace"] --> B["Resolve changed symbols and ownership with source spans"]
+ B --> C{"Symbol resolution supported and evidence available?"}
+ C -->|Yes| D["Build impact candidates with revision evidence"]
+ C -->|No| E["Record unknown language or unresolved symbol"]
+ D --> F["Expose proven vs inferred relationships"]
+ E --> G["Keep incomplete or blocked with evidence"]

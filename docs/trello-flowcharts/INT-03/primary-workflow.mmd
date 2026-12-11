@@ -1,0 +1,7 @@
+flowchart TD
+ A["Normalized tool turn and session timestamps"] --> B["Compute duration retries and failures with clock provenance"]
+ B --> C{"Required timestamps and sequence reliable?"}
+ C -->|Yes| D["Publish deterministic performance metrics"]
+ C -->|No| E["Report missing or skewed data as unknown"]
+ D --> F["Retain evidence without equating speed and quality"]
+ E --> G["Keep incomplete or blocked with evidence"]

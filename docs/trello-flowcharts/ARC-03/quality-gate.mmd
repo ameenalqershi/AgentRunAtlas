@@ -1,0 +1,14 @@
+flowchart TD
+ A[Task ID and acceptance criteria] --> B[01 Analysis and design]
+ B --> C[02 Implementation and logical commits]
+ C --> D[03 Execute required tests]
+ D --> E{Tests passed at current SHA?}
+ E -->|No| F[Fix and retest]
+ F --> C
+ E -->|Yes| G[04 Independent engineering review]
+ G --> H{Acceptance evidence complete?}
+ H -->|No| F
+ H -->|Yes| I[05 PR and required CI]
+ I --> J{Authorized merge and checks?}
+ J -->|No| K[Remain review or blocked]
+ J -->|Yes| L[Completed with receipt]

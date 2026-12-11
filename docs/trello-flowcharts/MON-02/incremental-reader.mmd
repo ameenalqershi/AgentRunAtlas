@@ -1,0 +1,16 @@
+flowchart TD
+ A[Approved log and cursor] --> B{File identity changed or truncated?}
+ B -->|Yes| C[Start new generation and record gap]
+ B -->|No| D[Read bounded byte batch]
+ C --> D
+ D --> E{Complete UTF-8 and JSONL record?}
+ E -->|Partial| F[Keep uncommitted tail]
+ E -->|Malformed| G[Record sanitized diagnostic]
+ E -->|Valid| H[Normalize event]
+ G --> I[Commit disposition and cursor]
+ H --> I
+ I --> J{Transaction succeeded?}
+ J -->|No| K[Backoff and reread from committed offset]
+ K --> D
+ J -->|Yes| L[Publish committed sequence]
+ F --> D

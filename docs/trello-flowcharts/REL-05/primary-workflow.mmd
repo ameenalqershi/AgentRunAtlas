@@ -1,0 +1,7 @@
+flowchart TD
+ A["Mobile desktop MCP and integration candidates"] --> B["Exercise real clients offline and connector revocation"]
+ B --> C{"Supported platforms and integrations qualified?"}
+ C -->|Yes| D["Publish only tested distribution artifacts"]
+ C -->|No| E["Block or explicitly exclude unsupported platform"]
+ D --> F["Verify install and documented limitations"]
+ E --> G["Keep incomplete or blocked with evidence"]

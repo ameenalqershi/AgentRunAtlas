@@ -1,0 +1,7 @@
+flowchart TD
+ A["Normalized event fields and privacy policy"] --> B["Apply allowlist and redact before storage or broadcast"]
+ B --> C{"Payload passes privacy policy?"}
+ C -->|Yes| D["Persist only permitted metadata"]
+ C -->|No| E["Discard sensitive fields or reject unsafe payload"]
+ D --> F["Apply scoped retention and export policy"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,7 @@
+flowchart TD
+ A["Task scope revision and agent identity"] --> B["Compare assignment version and lease availability"]
+ B --> C{"Authorized scope and lease free?"}
+ C -->|Yes| D["Atomically assign and issue scoped lease"]
+ C -->|No| E["Reject stale revision or double assignment"]
+ D --> F["Record assignment receipt and expiration"]
+ E --> G["Keep incomplete or blocked with evidence"]
