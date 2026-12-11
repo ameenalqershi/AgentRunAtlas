@@ -119,5 +119,94 @@ public sealed class AdapterTests:IDisposable
         Assert.NotNull(Assert.Single(a.Read(Row("user","next")).Effects).At);
         Assert.Equal(RowStatus.Ignored,a.Read(Row("other")).Status);
     }
+    [Fact]
+    public void StructuredListIsAtomicAndUnconfirmedOrPartialListDoesNotReplace()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("list1","TaskList")}));
+        var list=a.Read(Row("user",new[]{Result("list1")},new {tasks=new[]{
+            new{id=1,status="pending"},new{id=2,status="completed"}}}));
+        Assert.Equal(new[]{ClaudeEffectKind.ToolCompleted,ClaudeEffectKind.TaskSnapshot,ClaudeEffectKind.TaskReported,ClaudeEffectKind.TaskReported},
+            list.Effects.Select(x=>x.Kind));
+        a.Read(Row("assistant",new[]{Call("list2","TaskList")}));
+        var bad=a.Read(Row("user",new[]{Result("list2")},new{tasks=new[]{new{id="x",status="completed"},new{id="x",status="pending"}}}));
+        Assert.Single(bad.Effects);
+        a.Read(Row("assistant",new[]{new{type="tool_use",id="todo",name="TodoWrite",input=new{merge=true}}}));
+        Assert.Single(a.Read(Row("user",new[]{Result("todo")},new{newTodos=Array.Empty<object>()})).Effects);
+        a.Read(Row("assistant",new[]{Call("empty","TaskList")}));
+        Assert.Equal(ClaudeEffectKind.TaskSnapshot,a.Read(Row("user",new[]{Result("empty")},new{tasks=Array.Empty<object>()})).Effects[1].Kind);
+    }
+    [Fact]
+    public void TaskAcknowledgementMustMatchRequestedTaskAndWrappedJsonIsSupported()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{new{type="tool_use",id="u1",name="TaskUpdate",input=new{taskId="one",status="completed"}}}));
+        var mismatch=a.Read(Row("user",new[]{Result("u1")},new{success=true,taskId="two",statusChange=new{to="completed"}}));
+        Assert.Single(mismatch.Effects);
+        a.Read(Row("assistant",new[]{new{type="tool_use",id="u2",name="TaskUpdate",input=new{taskId="one"}}}));
+        var ok=a.Read(Row("user",new[]{Result("u2")},new{success=true,taskId="one",statusChange=new{to="in_progress"}}));
+        Assert.Equal(ClaudeTaskStatus.InProgress,ok.Effects[1].TaskStatus);
+        a.Read(Row("assistant",new[]{Call("get","TaskGet")}));
+        var wrapped=a.Read(Row("user",new[]{new{type="tool_result",tool_use_id="get",content=new[]{
+            new{type="text",text="{\"task\":{\"id\":\"one\",\"status\":\"completed\"}}"}}}}));
+        Assert.Equal(ok.Effects[1].TaskId,wrapped.Effects[1].TaskId);
+        Assert.Equal(ClaudeTaskStatus.Completed,wrapped.Effects[1].TaskStatus);
+    }
+    [Fact]
+    public void DetachedNotificationMustMatchKnownCallAndUnknownResultIsNotCompletion()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("agent","Agent")}));
+        var launched=a.Read(Row("user",new[]{Result("agent")},new{status="async_launched"}));
+        string Notification(string id)=>"<task-notification><tool-use-id>"+id+"</tool-use-id><status>completed</status></task-notification>";
+        Assert.Empty(a.Read(Row("user",Notification("other"))).Effects);
+        var ended=Assert.Single(a.Read(Row("user",Notification("agent"))).Effects);
+        Assert.Equal(ClaudeEffectKind.SubagentEnded,ended.Kind);Assert.Equal(launched.Effects[1].CallId,ended.CallId);
+        Assert.Empty(a.Read(Row("user",Notification("agent"))).Effects);
+        a.Read(Row("assistant",new[]{Call("unknown","Agent")}));
+        Assert.Equal(ClaudeEffectKind.SubagentUnknown,a.Read(Row("user",new[]{Result("unknown")})).Effects[1].Kind);
+    }
+    [Fact]
+    public void RowIdentityBudgetIsExplicitAndNeverSilentlyEvicts()
+    {
+        using var a=Adapter();
+        var first=Row("user","one");
+        Assert.Equal(RowStatus.Accepted,a.Read(first).Status);
+        for(int i=1;i<ClaudeAdapter.MaxSeen;i++)Assert.Equal(RowStatus.Accepted,a.Read(Row("user","fixture")).Status);
+        Assert.Equal(RowStatus.Capacity,a.Read(Row("user","next")).Status);
+        Assert.Equal(RowStatus.Duplicate,a.Read(first).Status);
+    }
+    [Fact]
+    public void WrappedFailureCannotBecomeSuccessfulToolOrTask()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("u","TaskUpdate")}));
+        var failure=a.Read(Row("user",new[]{new{type="tool_result",tool_use_id="u",
+            content="{\"success\":false,\"task\":{\"id\":\"one\",\"status\":\"completed\"}}"}}));
+        Assert.Equal(ClaudeEffectKind.ToolFailed,Assert.Single(failure.Effects).Kind);
+    }
+    [Fact]
+    public void NestedAndConflictingNotificationsDoNotEndDetachedWork()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("agent","Agent")}));
+        a.Read(Row("user",new[]{Result("agent")},new{status="async_launched"}));
+        Assert.Empty(a.Read(Row("user","<task-notification><tool-use-id>agent</tool-use-id><summary><status>completed</status></summary></task-notification>")).Effects);
+        Assert.Empty(a.Read(Row("user","<task-notification><tool-use-id>agent</tool-use-id><status>running</status><status>completed</status></task-notification>")).Effects);
+        Assert.Empty(a.Read(Row("user","<task-notification><tool-use-id>agent</tool-use-id><status>completed</status><broken></task-notification>")).Effects);
+        Assert.Equal(ClaudeEffectKind.SubagentEnded,Assert.Single(a.Read(Row("user",
+            "<task-notification><tool-use-id>agent</tool-use-id><status>completed</status></task-notification>")).Effects).Kind);
+    }
+    [Fact]
+    public void InvalidEncodingAndNestedDuplicatePropertiesRejectEvenIgnoredPayloads()
+    {
+        using var a=Adapter();
+        var bytes=Row("user","SYNTHETIC-SECRET");
+        int at=Array.IndexOf(bytes,(byte)'S');
+        bytes[at]=0xff;
+        Assert.Equal(RowStatus.Rejected,a.Read(bytes).Status);
+        Assert.Equal(RowStatus.Rejected,a.Read(Encoding.UTF8.GetBytes("{\"ignored\":{\"x\":1,\"x\":2}}")).Status);
+        Assert.Equal(RowStatus.Rejected,a.Read(Encoding.UTF8.GetBytes("[]")).Status);
+    }
     public void Dispose()=>Directory.Delete(root,true);
 }

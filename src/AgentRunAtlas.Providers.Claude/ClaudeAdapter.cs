@@ -2,12 +2,14 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 using AgentRunAtlas.Domain;
 
 namespace AgentRunAtlas.Providers.Claude;
 
 public enum RowStatus { Accepted, Ignored, Duplicate, Rejected, Capacity }
-public enum ClaudeEffectKind { TurnStarted, TurnEnded, Interrupted, AuthenticationFailed, ToolStarted, ToolCompleted, ToolFailed, ToolAbandoned, SubagentStarted, SubagentDetached, SubagentEnded, TaskReported }
+public enum ClaudeEffectKind { TurnStarted, TurnEnded, Interrupted, AuthenticationFailed, ToolStarted, ToolCompleted, ToolFailed, ToolAbandoned, SubagentStarted, SubagentDetached, SubagentEnded, TaskReported, TaskSnapshot, SubagentUnknown }
 public enum ClaudeTaskStatus { Pending, InProgress, Completed, Deleted }
 public sealed record ClaudeEffect(AtlasId Id,ClaudeEffectKind Kind,DateTimeOffset? At,AtlasId? CallId=null,AtlasId? TaskId=null,ClaudeTaskStatus? TaskStatus=null);
 public sealed record ClaudeRowResult(RowStatus Status,IReadOnlyList<ClaudeEffect> Effects,string? Diagnostic=null);
@@ -25,9 +27,10 @@ public sealed class ClaudeAdapter : IDisposable
     private readonly byte[] key;
     private readonly object gate=new();
     private readonly Dictionary<AtlasId,Pending> pending=[];
-    private readonly HashSet<AtlasId> seen=[],knownCalls=[];
+    private readonly HashSet<AtlasId> seen=[],knownCalls=[],detached=[];
     private bool disposed;
-    private sealed record Pending(bool Subagent,bool TaskTool);
+    private sealed record Pending(bool Subagent,TaskTool Task,AtlasId? ProposedTask,bool PartialTodo);
+    private enum TaskTool { None, Create, Update, Get, List, Todo }
     public ClaudeAdapter(SessionKey session,AtlasId source,Guid providerSession,string approvedRoot,ReadOnlySpan<byte> ownerKey)
     {
         ArgumentNullException.ThrowIfNull(session);ArgumentNullException.ThrowIfNull(source);
@@ -46,6 +49,7 @@ public sealed class ClaudeAdapter : IDisposable
             if(utf8.Length>MaxRowBytes)return Result(RowStatus.Rejected,"row-limit");
             try
             {
+                _=new UTF8Encoding(false,true).GetCharCount(utf8.Span);
                 using var doc=JsonDocument.Parse(utf8,new JsonDocumentOptions{MaxDepth=24});
                 var row=doc.RootElement;
                 if(row.ValueKind!=JsonValueKind.Object||!UniqueProperties(row))return Result(RowStatus.Rejected,"invalid-schema");
@@ -68,6 +72,7 @@ public sealed class ClaudeAdapter : IDisposable
                 var effects=new List<ClaudeEffect>();
                 var next=new Dictionary<AtlasId,Pending>(pending);
                 var newCalls=new HashSet<AtlasId>();
+                var nextDetached=new HashSet<AtlasId>(detached);
                 void Emit(ClaudeEffectKind kind,AtlasId? call=null,AtlasId? task=null,ClaudeTaskStatus? status=null)
                     =>effects.Add(new(Id("effect",rowId+"|"+effects.Count.ToString(CultureInfo.InvariantCulture)),kind,at,call,task,status));
                 void End(ClaudeEffectKind kind)
@@ -97,7 +102,13 @@ public sealed class ClaudeAdapter : IDisposable
                             if(knownCalls.Count+newCalls.Count>MaxSeen)return Result(RowStatus.Capacity,"call-limit");
                             if(next.Count>=MaxPending)return Result(RowStatus.Capacity,"pending-limit");
                             bool sub=tool is "Agent" or "Task";
-                            next.Add(call,new(sub,tool is "TaskCreate" or "TaskUpdate" or "TaskGet" or "TaskList" or "TodoWrite"));
+                            var taskTool=tool switch
+                            {
+                                "TaskCreate"=>TaskTool.Create,"TaskUpdate"=>TaskTool.Update,"TaskGet"=>TaskTool.Get,
+                                "TaskList"=>TaskTool.List,"TodoWrite"=>TaskTool.Todo,_=>TaskTool.None
+                            };
+                            var proposed=TaskIdText(Property(block,"input"),"taskId");
+                            next.Add(call,new(sub,taskTool,ValidId(proposed)?Id("task",proposed!):null,Flag(Property(block,"input"),"merge")));
                             Emit(ClaudeEffectKind.ToolStarted,call);
                             if(sub)Emit(ClaudeEffectKind.SubagentStarted,call);
                         }
@@ -114,8 +125,16 @@ public sealed class ClaudeAdapter : IDisposable
                             if(text?.StartsWith("[Request interrupted by user",StringComparison.Ordinal)==true)End(ClaudeEffectKind.Interrupted);
                             else if(text?.StartsWith("<local-command-",StringComparison.Ordinal)==true||
                                 text?.StartsWith("<command-name>",StringComparison.Ordinal)==true||
-                                text?.StartsWith("<command-message>",StringComparison.Ordinal)==true||
-                                text?.StartsWith("<task-notification>",StringComparison.Ordinal)==true) { }
+                                text?.StartsWith("<command-message>",StringComparison.Ordinal)==true) { }
+                            else if(text?.StartsWith("<task-notification>",StringComparison.Ordinal)==true)
+                            {
+                                var notified=NotificationCall(text);
+                                if(notified is not null)
+                                {
+                                    var call=Id("call",notified);
+                                    if(nextDetached.Remove(call))Emit(ClaudeEffectKind.SubagentEnded,call);
+                                }
+                            }
                             else if(content.ValueKind is JsonValueKind.String or JsonValueKind.Array)Emit(ClaudeEffectKind.TurnStarted);
                         }
                         foreach(var block in results)
@@ -125,21 +144,35 @@ public sealed class ClaudeAdapter : IDisposable
                             var call=Id("call",rawCall!);
                             if(!next.Remove(call,out var prior))continue;
                             var result=results.Length==1?Property(row,"toolUseResult"):default;
+                            using var wrapped= result.ValueKind==JsonValueKind.Object?null:ReadWrapped(block);
+                            if(wrapped is not null)result=wrapped.RootElement;
+                            if(result.ValueKind==JsonValueKind.Object&&!UniqueProperties(result))
+                                return Result(RowStatus.Rejected,"invalid-result");
                             bool error=Flag(block,"is_error")||Flag(result,"is_error")||Flag(result,"isError")||
                                 Property(result,"success").ValueKind==JsonValueKind.False||HasError(result);
                             Emit(error?ClaudeEffectKind.ToolFailed:ClaudeEffectKind.ToolCompleted,call);
                             if(prior.Subagent)
-                                Emit(!error&&Text(result,"status") is "async_launched" or "teammate_spawned"?
-                                    ClaudeEffectKind.SubagentDetached:ClaudeEffectKind.SubagentEnded,call);
-                            if(prior.TaskTool&&!error)
                             {
-                                // Strict structured response only. Proposal input and free text cannot confirm task state.
-                                var task=Property(result,"task");var taskId=Text(task,"id");var status=Text(task,"status") switch
+                                var status=Text(result,"status");
+                                if(!error && status is "async_launched" or "teammate_spawned")
                                 {
-                                    "pending"=>ClaudeTaskStatus.Pending,"in_progress"=>ClaudeTaskStatus.InProgress,
-                                    "completed"=>ClaudeTaskStatus.Completed,"deleted"=>ClaudeTaskStatus.Deleted,_=>(ClaudeTaskStatus?)null
-                                };
-                                if(ValidId(taskId)&&status.HasValue)Emit(ClaudeEffectKind.TaskReported,call,Id("task",taskId!),status);
+                                    if(nextDetached.Count>=MaxPending)return Result(RowStatus.Capacity,"detached-limit");
+                                    nextDetached.Add(call);
+                                    Emit(ClaudeEffectKind.SubagentDetached,call);
+                                }
+                                else if(error||status is "completed" or "failed" or "killed")
+                                    Emit(ClaudeEffectKind.SubagentEnded,call);
+                                else Emit(ClaudeEffectKind.SubagentUnknown,call);
+                            }
+                            if(prior.Task!=TaskTool.None&&!error)
+                            {
+                                // Parse only bounded recognized acknowledgements; never persist proposal text.
+                                var report=ReadTaskResult(prior,result);
+                                if(report is not null)
+                                {
+                                    if(report.Value.Snapshot)Emit(ClaudeEffectKind.TaskSnapshot,call);
+                                    foreach(var item in report.Value.Items)Emit(ClaudeEffectKind.TaskReported,call,item.Id,item.Status);
+                                }
                             }
                         }
                     }
@@ -147,11 +180,90 @@ public sealed class ClaudeAdapter : IDisposable
                 else return Result(RowStatus.Ignored,"unsupported-row");
                 pending.Clear();foreach(var item in next)pending.Add(item.Key,item.Value);
                 seen.Add(rowId);knownCalls.UnionWith(newCalls);
+                detached.Clear();detached.UnionWith(nextDetached);
                 return new(RowStatus.Accepted,effects.AsReadOnly());
             }
-            catch(JsonException){return Result(RowStatus.Rejected,"invalid-json");}
+            catch(Exception ex) when(ex is JsonException or InvalidOperationException or DecoderFallbackException)
+            {return Result(RowStatus.Rejected,"invalid-json");}
         }
     }
+    private readonly record struct ReportedTask(AtlasId Id,ClaudeTaskStatus Status);
+    private static JsonDocument? ReadWrapped(JsonElement block)
+    {
+        var content=Property(block,"content");
+        string? text=content.ValueKind==JsonValueKind.String?content.GetString():
+            content.ValueKind==JsonValueKind.Array&&content.GetArrayLength()==1&&Text(content[0],"type")=="text"
+            ?Text(content[0],"text"):null;
+        if(text is null||text.Length>16384)return null;
+        try {return JsonDocument.Parse(text,new JsonDocumentOptions{MaxDepth=12});}
+        catch(JsonException){return null;}
+    }
+    private (bool Snapshot,List<ReportedTask> Items)? ReadTaskResult(Pending prior,JsonElement result)
+    {
+            if(result.ValueKind!=JsonValueKind.Object||!UniqueProperties(result)||Flag(result,"is_error")||
+                Flag(result,"isError")||Property(result,"success").ValueKind==JsonValueKind.False||HasError(result))return null;
+            var items=new List<ReportedTask>();
+            if(prior.Task is TaskTool.List or TaskTool.Todo)
+            {
+                var array=Property(result,prior.Task==TaskTool.List?"tasks":"newTodos");
+                // A partial TodoWrite must not replace the complete known task set.
+                if(array.ValueKind!=JsonValueKind.Array||array.GetArrayLength()>100||Flag(result,"merge")||prior.PartialTodo)return null;
+                var ids=new HashSet<AtlasId>();
+                foreach(var item in array.EnumerateArray())
+                {
+                    var id=TaskIdText(item,"id");var status=TaskStatus(item);
+                    if(!ValidId(id)||status is null||status==ClaudeTaskStatus.Deleted)return null;
+                    var opaque=Id("task",id!);
+                    if(!ids.Add(opaque))return null;
+                    items.Add(new(opaque,status.Value));
+                }
+                return (true,items);
+            }
+            var task=Property(result,"task");
+            string? raw=TaskIdText(task,"id");var state=TaskStatus(task);
+            if(prior.Task==TaskTool.Update&&task.ValueKind!=JsonValueKind.Object&&Flag(result,"success"))
+            {
+                raw=TaskIdText(result,"taskId");
+                state=ParseStatus(Text(Property(result,"statusChange"),"to"));
+            }
+            if(!ValidId(raw)||state is null)return null;
+            var taskId=Id("task",raw!);
+            if(prior.ProposedTask is not null&&prior.ProposedTask!=taskId)return null;
+            items.Add(new(taskId,state.Value));
+            return (false,items);
+    }
+    private static string? TaskIdText(JsonElement value,string name)
+    {
+        var p=Property(value,name);
+        return p.ValueKind==JsonValueKind.String?p.GetString():
+            p.ValueKind==JsonValueKind.Number&&p.TryGetInt64(out long n)&&n>=0?n.ToString(CultureInfo.InvariantCulture):null;
+    }
+    private static ClaudeTaskStatus? TaskStatus(JsonElement task)=>ParseStatus(Text(task,"status"));
+    private static ClaudeTaskStatus? ParseStatus(string? status)=>status switch
+    {
+        "pending"=>ClaudeTaskStatus.Pending,"in_progress"=>ClaudeTaskStatus.InProgress,
+        "completed"=>ClaudeTaskStatus.Completed,"deleted"=>ClaudeTaskStatus.Deleted,_=>null
+    };
+    private static string? NotificationCall(string text)
+    {
+        // Only direct, unique terminal fields on a bounded notification, never a
+        // marker embedded inside a summary or an external XML entity.
+        if(text.Length>8192||!text.EndsWith("</task-notification>",StringComparison.Ordinal))return null;
+        try
+        {
+            using var reader=XmlReader.Create(new StringReader(text),new XmlReaderSettings
+                {DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=8192});
+            var root=XDocument.Load(reader).Root;
+            if(root?.Name!="task-notification")return null;
+            var ids=root.Elements("tool-use-id").Take(2).ToArray();
+            var states=root.Elements("status").Take(2).ToArray();
+            if(ids.Length!=1||states.Length!=1||ids[0].HasElements||states[0].HasElements||
+                states[0].Value is not ("completed" or "failed" or "killed"))return null;
+            return ValidId(ids[0].Value)?ids[0].Value:null;
+        }
+        catch(XmlException){return null;}
+    }
+
     private AtlasId Id(string domain,string value)
     {
         // Include device/project/provider/session/source scope to avoid cross-session aliasing.
@@ -187,5 +299,5 @@ public sealed class ClaudeAdapter : IDisposable
     private static bool HasError(JsonElement value)=>Property(value,"error").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.False);
     private static bool ValidId(string? id)=>id is {Length:>0 and <=256}&&!id.Any(char.IsControl);
     private static ClaudeRowResult Result(RowStatus status,string? diagnostic=null)=>new(status,Array.Empty<ClaudeEffect>(),diagnostic);
-    public void Dispose(){lock(gate){if(disposed)return;disposed=true;CryptographicOperations.ZeroMemory(key);pending.Clear();seen.Clear();knownCalls.Clear();}}
+    public void Dispose(){lock(gate){if(disposed)return;disposed=true;CryptographicOperations.ZeroMemory(key);pending.Clear();seen.Clear();knownCalls.Clear();detached.Clear();}}
 }
