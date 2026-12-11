@@ -1,9 +1,5 @@
-# AgentRunAtlas
-منصة مفتوحة المصدر قيد التأسيس لمراقبة أعمال وكلاء الذكاء الاصطناعي الهندسية وفهمها وتنسيقها والتحقق منها.
-**الحالة:** مرحلة التخطيط والتأسيس؛ لا يوجد إصدار قابل للتشغيل بعد.
-الإصدار المحلي المخطط يعتمد على C#/.NET 10 وSQLite وASP.NET Core وSignalR وReact/TypeScript. لا اشتراك ذكاء اصطناعي مدفوع مطلوب لتشغيل المراقبة المحلية المخططة. لا جمع للمحتوى الخام أو تحكم تلقائي افتراضيًا.
-- [المعمارية](ARCHITECTURE.md)
-- [خارطة الطريق](ROADMAP.md)
-- [سياسة المساهمة](CONTRIBUTING.md)
-- [نموذج التهديد](docs/security/threat-model.md)
-- [مصفوفة المقارنة](docs/research/agenttrail/feature-parity-matrix.md)
+# AgentRunAtlas — Documentation location
+
+The project now uses English for all repository documentation and GitHub issues. The canonical project overview is [README.md](README.md). Arabic task descriptions and planning explanations are maintained on the [Trello board](https://trello.com/b/GMgYpd2r).
+
+This compatibility page preserves previously published links.
