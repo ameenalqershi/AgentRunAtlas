@@ -237,6 +237,43 @@ public sealed class MonitorTests:IDisposable
         finally{Directory.Delete(Plan);}
     }
 
+    [Fact]
+    public void GrowingStreamIsBoundedEvenWhenInitialLengthIsSmall()
+    {
+        using var growing=new GrowingStream(new byte[PlanParser.MaxBytes+1]);
+        Assert.Null(PlanMonitor.ReadBounded(growing));
+        using var exact=new MemoryStream(new byte[PlanParser.MaxBytes]);
+        Assert.Equal(PlanParser.MaxBytes,PlanMonitor.ReadBounded(exact)!.Length);
+    }
+    private sealed class GrowingStream(byte[] data):MemoryStream(data)
+    {
+        public override long Length=>1;
+    }
+    [Fact]
+    public void MissingRootCannotPublishStalePlanAsCurrent()
+    {
+        // Windows native anchors intentionally deny renaming the open directory.
+        File.WriteAllText(Plan,Valid);
+        using var monitor=new PlanMonitor(project,root);
+        var first=monitor.Refresh(now);
+        string moved=root+"-moved";
+        if(OperatingSystem.IsWindows())
+        {
+            Assert.ThrowsAny<IOException>(()=>Directory.Move(root,moved));
+            Assert.Equal(PlanAvailability.Declared,monitor.Refresh(now).Availability);
+            return;
+        }
+        Directory.Move(root,moved);
+        try
+        {
+            var missing=monitor.Refresh(now.AddMinutes(1));
+            Assert.Equal(PlanAvailability.Invalid,missing.Availability);
+            Assert.Equal("root-unavailable",missing.Error!.Code);
+            Assert.Same(first.LastValid,missing.LastValid);
+            Assert.True(missing.Stale);
+        }
+        finally {Directory.Move(moved,root);}
+    }
     public void Dispose()
     {
         var git=Path.Combine(root,".git");

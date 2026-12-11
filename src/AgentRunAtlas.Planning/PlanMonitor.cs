@@ -48,16 +48,9 @@ public sealed class PlanMonitor:IDisposable
                 byte[] bytes;
                 using(stream)
                 {
-                    if(stream.Length>PlanParser.MaxBytes)return View(PlanAvailability.Invalid,new("size-limit",0));
-                    using var output=new MemoryStream();var buffer=new byte[8192];
-                    while(true)
-                    {
-                        var count=stream.Read(buffer);
-                        if(count==0)break;
-                        if(output.Length+count>PlanParser.MaxBytes)return View(PlanAvailability.Invalid,new("size-limit",0));
-                        output.Write(buffer,0,count);
-                    }
-                    bytes=output.ToArray();
+                    var bounded=ReadBounded(stream);
+                    if(bounded is null)return View(PlanAvailability.Invalid,new("size-limit",0));
+                    bytes=bounded;
                 }
                 // Detect a replaced inode and changed content before publication. Not an atomic
                 // snapshot against adversarial ABA writes; owner-controlled root required.
@@ -91,6 +84,20 @@ public sealed class PlanMonitor:IDisposable
                 return new(project,availability,revision,last,error,stale,last is null?null:PlanEvidence.Declared,accepted);
             }
         }
+    }
+    // Length is only an initial hint: an actively written file can grow during reads.
+    internal static byte[]? ReadBounded(Stream stream)
+    {
+        if(stream.Length>PlanParser.MaxBytes)return null;
+        using var output=new MemoryStream();var buffer=new byte[8192];
+        while(true)
+        {
+            var count=stream.Read(buffer);
+            if(count==0)break;
+            if(output.Length+count>PlanParser.MaxBytes)return null;
+            output.Write(buffer,0,count);
+        }
+        return output.ToArray();
     }
     public void Dispose(){lock(gate){if(disposed)return;disposed=true;pinned.Dispose();}}
 }

@@ -165,4 +165,11 @@ public sealed class PlanTests
         Assert.Equal("unsafe-glob",Parse("## A {#a}\nfiles: ["+new string('a',1025)+"]").Error!.Code);
         Assert.Equal("invalid-text",Parse("## A {#a}\ntech: "+new string('a',2049)).Error!.Code);
     }
+    [Fact]
+    public void SimilarButNonDeviceNamesRemainValid()
+    {
+        var result=Parse("## A {#a}\nfiles: [COMa,LPTa,ABC1,COM0,LPT0,COM⁴]");
+        Assert.Equal("unsafe-glob",result.Error!.Code);
+        Assert.Null(Parse("## A {#a}\nfiles: [COMa,LPTa,ABC1,COM⁴]").Error);
+    }
 }
