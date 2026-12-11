@@ -26,6 +26,17 @@ public sealed class GraphTests
         Assert.Throws<ArgumentException>(()=>new CommitGraph(new([Node(1,Enumerable.Range(2,129).ToArray())],false,false)));
     }
     [Fact]
+    public void MissingTipsAndCanonicalIdsHaveExplicitSemantics()
+    {
+        var graph=new CommitGraph(new([Node(2,1),Node(1)],false,false){MissingTips=true});
+        Assert.Equal(Ancestry.Reachable,graph.IsAncestor(Id(1),Id(2)));
+        Assert.Equal(Ancestry.Unknown,graph.IsAncestor(Id(3),Id(2)));
+        Assert.Throws<ArgumentException>(()=>new CommitGraph(new([new(new string('A',40),[])],false,false)));
+        Assert.Throws<ArgumentException>(()=>graph.IsAncestor(Id(1),"invalid"));
+        Assert.Throws<ArgumentException>(()=>new CommitGraph(new([new(Id(1),["bad"])],false,false)));
+    }
+
+    [Fact]
     public void TwentyThousandCommitChainIsIterativeAndBounded()
     {
         var nodes=Enumerable.Range(1,20000).Select(i=>i==1?Node(i):Node(i,i-1)).ToArray();

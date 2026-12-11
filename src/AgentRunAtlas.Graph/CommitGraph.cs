@@ -2,7 +2,10 @@ namespace AgentRunAtlas.Graph;
 
 public sealed record CommitNode(string Sha,IReadOnlyList<string> Parents);
 public enum Ancestry { Unknown, Reachable, NotReachable }
-public sealed record CommitGraphSnapshot(IReadOnlyList<CommitNode> Commits,bool Truncated,bool Shallow);
+public sealed record CommitGraphSnapshot(IReadOnlyList<CommitNode> Commits,bool Truncated,bool Shallow)
+{
+    public bool MissingTips { get; init; }
+}
 /// <summary>Only exact object identity and parent edges establish ancestry. Missing
 /// history cannot prove non-reachability; no timestamp/subject matching is used.</summary>
 public sealed class CommitGraph
@@ -13,7 +16,7 @@ public sealed class CommitGraph
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if(snapshot.Commits.Count>20000) throw new ArgumentException("Commit budget exceeded.");
-        partial=snapshot.Truncated||snapshot.Shallow;
+        partial=snapshot.Truncated||snapshot.Shallow||snapshot.MissingTips;
         foreach(var node in snapshot.Commits)
         {
             if(!IsSha(node.Sha)||node.Parents.Count>128||node.Parents.Any(x=>!IsSha(x)||x.Length!=node.Sha.Length)||
@@ -56,5 +59,5 @@ public sealed class CommitGraph
         }
         return missing?Ancestry.Unknown:Ancestry.NotReachable;
     }
-    private static bool IsSha(string? value)=>value is not null&&value.Length is 40 or 64&&value.All(c=>char.IsAsciiHexDigit(c));
+    private static bool IsSha(string? value)=>value is not null&&value.Length is 40 or 64&&value.All(c=>c is >='0' and <='9' or >='a' and <='f');
 }

@@ -49,6 +49,20 @@ public sealed class ProcessTests:IDisposable
     [InlineData("brancherror","Cannot read branch")]
     [InlineData("badhead","Cannot read HEAD")]
     [InlineData("badref","branch metadata")]
+    [InlineData("badrefsha","branch metadata")]
+    [InlineData("longref","branch metadata")]
+    [InlineData("manyrefs","branch metadata")]
+    [InlineData("duplicateref","branch metadata")]
+    [InlineData("badbranch","Cannot read branch")]
+    [InlineData("emptybranch","Cannot read branch")]
+    [InlineData("longbranch","Cannot read branch")]
+    [InlineData("duplicatetree","Duplicate worktree")]
+    [InlineData("longtree","worktree metadata")]
+    [InlineData("baretree","worktree metadata")]
+    [InlineData("detachedbranch","worktree metadata")]
+    [InlineData("emptytrees","Worktree boundaries")]
+    [InlineData("unfinishedtree","Worktree boundaries")]
+    [InlineData("treerace","Refs/worktrees changed")]
     [InlineData("namespace","namespace")]
     [InlineData("badtree","worktree metadata")]
     [InlineData("unknownfield","Unrecognized worktree")]
@@ -78,6 +92,17 @@ public sealed class ProcessTests:IDisposable
         await Assert.ThrowsAsync<ArgumentException>(()=>reader.DiscoverAsync(root,Guid.Empty,new byte[32]));
         await Assert.ThrowsAsync<ArgumentException>(()=>reader.DiscoverAsync(root,Guid.NewGuid(),new byte[31]));
         await Assert.ThrowsAsync<GitDiscoveryException>(()=>new ReadOnlyGit(Path.Combine(root,"nonexistent")).DiscoverAsync(root,Guid.NewGuid(),new byte[32]));
+    }
+
+    [Fact]
+    [Trait("Platform","WindowsNative")]
+    public async Task WindowsChildHasNoVisibleConsoleWindow()
+    {
+        Assert.True(OperatingSystem.IsWindows());
+        File.WriteAllText(Path.Combine(root,"fixture-mode"),"protocol-console");
+        var observed=await new ReadOnlyGit(executable).DiscoverAsync(root,Guid.NewGuid(),new byte[32]);
+        Assert.Equal("trunk",observed.Branch);
+        Assert.Equal("no-visible-console",File.ReadAllText(Path.Combine(root,"console-probe")));
     }
 
     private void AssertTerminated()

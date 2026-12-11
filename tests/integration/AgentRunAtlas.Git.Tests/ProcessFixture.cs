@@ -17,6 +17,12 @@ internal static class ProcessFixture
         }
         if(mode=="utf8") Console.OpenStandardOutput().Write([0xff,0xff]);
         if(mode=="fail") return 7;
+        if(mode=="protocol-console" && OperatingSystem.IsWindows())
+        {
+            var window=GetConsoleWindow();
+            if(window!=IntPtr.Zero && IsWindowVisible(window)) return 9;
+            File.WriteAllText("console-probe","no-visible-console");
+        }
         if(mode.StartsWith("protocol-",StringComparison.Ordinal))
         {
             const string sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -33,7 +39,10 @@ internal static class ProcessFixture
             {
                 if(mode=="protocol-nohead") return 1;
                 if(mode=="protocol-brancherror") return 7;
-                Console.WriteLine(mode=="protocol-headrace"&&Next("branch")=="second"?"other":"trunk");
+                if(mode=="protocol-badbranch") {Console.WriteLine("refs/tags/x");return 0;}
+                if(mode=="protocol-emptybranch") {Console.WriteLine("refs/heads/");return 0;}
+                if(mode=="protocol-longbranch") {Console.WriteLine("refs/heads/"+new string('x',1025));return 0;}
+                Console.WriteLine("refs/heads/"+(mode=="protocol-headrace"&&Next("branch")=="second"?"other":"trunk"));
             }
             else if(args.Contains("--verify"))
             {
@@ -44,12 +53,23 @@ internal static class ProcessFixture
             else if(args.Contains("for-each-ref"))
             {
                 if(mode=="protocol-badref") Console.WriteLine("bad");
+                else if(mode=="protocol-badrefsha") Console.WriteLine("bad\0refs/heads/trunk");
+                else if(mode=="protocol-longref") Console.WriteLine(sha+"\0refs/heads/"+new string('x',1024));
+                else if(mode=="protocol-manyrefs") for(int i=0;i<4097;i++) Console.WriteLine(sha+"\0refs/heads/b"+i);
+                else if(mode=="protocol-duplicateref") {Console.WriteLine(sha+"\0refs/heads/trunk");Console.WriteLine(sha+"\0refs/heads/trunk");}
                 else if(mode=="protocol-namespace") Console.WriteLine(sha+"\0refs/tags/x");
                 else Console.WriteLine(sha+"\0refs/heads/"+(mode=="protocol-refrace"&&Next("refs")=="second"?"other":"trunk"));
             }
             else if(args.Contains("worktree"))
             {
-                if(mode=="protocol-badtree") Console.Write("worktree relative\0HEAD "+sha+"\0\0");
+                if(mode=="protocol-duplicatetree") {string tree="worktree "+root+"\0HEAD "+sha+"\0branch refs/heads/trunk\0\0";Console.Write(tree+tree);}
+                else if(mode=="protocol-longtree") Console.Write("worktree "+root+new string('x',4097)+"\0HEAD "+sha+"\0\0");
+                else if(mode=="protocol-baretree") Console.Write("worktree "+root+"\0HEAD "+sha+"\0bare\0branch refs/heads/trunk\0\0");
+                else if(mode=="protocol-detachedbranch") Console.Write("worktree "+root+"\0HEAD "+sha+"\0detached\0branch refs/heads/trunk\0\0");
+                else if(mode=="protocol-emptytrees") Console.Write("");
+                else if(mode=="protocol-unfinishedtree") Console.Write("worktree "+root+"\0HEAD "+sha);
+                else if(mode=="protocol-treerace") Console.Write("worktree "+root+"\0HEAD "+sha+"\0branch refs/heads/trunk\0"+(Next("trees")=="second"?"locked\0":"")+"\0");
+                else if(mode=="protocol-badtree") Console.Write("worktree relative\0HEAD "+sha+"\0\0");
                 else if(mode=="protocol-unknownfield") Console.Write("worktree "+root+"\0unknown-field\0\0");
                 else if(mode=="protocol-missingtree") Console.Write("worktree "+root+"\0\0");
                 else Console.Write("worktree "+root+"\0HEAD "+sha+"\0branch refs/heads/trunk\0\0");
@@ -70,4 +90,9 @@ internal static class ProcessFixture
         }
         return 0;
     }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr window);
 }

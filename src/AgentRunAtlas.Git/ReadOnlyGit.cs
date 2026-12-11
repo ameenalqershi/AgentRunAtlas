@@ -6,7 +6,11 @@ using AgentRunAtlas.Graph;
 namespace AgentRunAtlas.Git;
 
 public sealed record GitBranch(string Name,string Commit);
-public sealed record GitWorktree(string PathId,bool IsCurrent,bool IsBare,bool IsDetached,string? Branch,string? Commit);
+public sealed record GitWorktree(string PathId,bool IsCurrent,bool IsBare,bool IsDetached,string? Branch,string? Commit)
+{
+    public bool IsLocked { get; init; }
+    public bool IsPrunable { get; init; }
+}
 public sealed record GitObservation(string? Branch,string? Head,bool IsUnborn,int ChangedEntries,
     IReadOnlyList<GitBranch> Branches,IReadOnlyList<GitWorktree> Worktrees)
 {
@@ -60,13 +64,14 @@ public sealed class ReadOnlyGit
             var refs=await Run(root,["for-each-ref","--format=%(objectname)%00%(refname)","refs/heads","refs/remotes"],ct);
             var branches=new List<GitBranch>();
             var remoteBranches=new List<GitBranch>();
+            var refNames=new HashSet<string>(StringComparer.Ordinal);
             foreach(var line in refs.Split('\n',StringSplitOptions.RemoveEmptyEntries))
             {
                 var parts=line.TrimEnd('\r').Split('\0');
-                if(parts.Length!=2 || !ValidSha(parts[0]) || parts[1].Length is <1 or >1024 || branches.Count+remoteBranches.Count>=4096)
+                if(parts.Length!=2 || !ValidSha(parts[0]) || parts[1].Length is <1 or >1024 || branches.Count+remoteBranches.Count>=4096 || !refNames.Add(parts[1]))
                     throw new GitDiscoveryException("Invalid or excessive branch metadata.");
-                if(parts[1].StartsWith("refs/heads/",StringComparison.Ordinal)) branches.Add(new(parts[1][11..],parts[0]));
-                else if(parts[1].StartsWith("refs/remotes/",StringComparison.Ordinal)) remoteBranches.Add(new(parts[1][13..],parts[0]));
+                if(parts[1].StartsWith("refs/heads/",StringComparison.Ordinal) && parts[1].Length>11) branches.Add(new(parts[1][11..],parts[0]));
+                else if(parts[1].StartsWith("refs/remotes/",StringComparison.Ordinal) && parts[1].Length>13) remoteBranches.Add(new(parts[1][13..],parts[0]));
                 else throw new GitDiscoveryException("Unexpected ref namespace.");
             }
             var raw=await Run(root,["worktree","list","--porcelain","-z"],ct);
@@ -81,9 +86,9 @@ public sealed class ReadOnlyGit
             }
             var shallow=await Run(root,["rev-parse","--is-shallow-repository"],ct);
             if(shallow.Trim() is not ("true" or "false")) throw new GitDiscoveryException("Invalid shallow state.");
-            var tips=branches.Concat(remoteBranches).Select(x=>x.Commit).Concat(trees.Where(x=>!x.IsBare).Select(x=>x.Commit))
+            var tips=branches.Concat(remoteBranches).Select(x=>x.Commit).Concat(trees.Where(x=>!x.IsBare && !x.IsPrunable).Select(x=>x.Commit))
                 .Append(head).Where(x=>x is not null && x.Any(c=>c!='0')).Distinct(StringComparer.Ordinal).Cast<string>().ToArray();
-            var history=await ReadHistory(root,tips,shallow.Trim()=="true",ct);
+            var history=(await ReadHistory(root,tips,shallow.Trim()=="true",ct)) with {MissingTips=trees.Any(x=>x.IsPrunable)};
             if(refs!=await Run(root,["for-each-ref","--format=%(objectname)%00%(refname)","refs/heads","refs/remotes"],ct) ||
                 raw!=await Run(root,["worktree","list","--porcelain","-z"],ct))
                 throw new GitDiscoveryException("Refs/worktrees changed during discovery; retry.");
@@ -121,10 +126,12 @@ public sealed class ReadOnlyGit
 
     private async Task<string?> Branch(string root,CancellationToken ct)
     {
-        var (code,text)=await Execute(root,["symbolic-ref","--quiet","--short","HEAD"],ct);
+        var (code,text)=await Execute(root,["symbolic-ref","--quiet","HEAD"],ct);
         if(code==1) return null;
-        if(code!=0 || text.TrimEnd('\r','\n').Length is <1 or >1024) throw new GitDiscoveryException("Cannot read branch.");
-        return text.TrimEnd('\r','\n');
+        var full=text.TrimEnd('\r','\n');
+        if(code!=0 || !full.StartsWith("refs/heads/",StringComparison.Ordinal) || full.Length is <12 or >1035)
+            throw new GitDiscoveryException("Cannot read branch.");
+        return full[11..];
     }
     private async Task<string?> Head(string root,CancellationToken ct)
     {
@@ -134,14 +141,15 @@ public sealed class ReadOnlyGit
         if(code!=0 || !ValidSha(sha)) throw new GitDiscoveryException("Cannot read HEAD.");
         return sha;
     }
-    private static bool ValidSha(string s)=>s.Length is 40 or 64 && s.All(char.IsAsciiHexDigit);
+    private static bool ValidSha(string s)=>s.Length is 40 or 64 && s.All(c=>c is >='0' and <='9' or >='a' and <='f');
     private static bool SamePath(string a,string b)=>string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal);
     private static IReadOnlyList<GitWorktree> ParseTrees(string raw,string root,Guid project,ReadOnlySpan<byte> key)
     {
         var trees=new List<GitWorktree>();
         string? path=null,sha=null,branch=null;
-        bool bare=false,detached=false;
+        bool bare=false,detached=false,locked=false,prunable=false;
+        var seenPaths=new HashSet<string>(StringComparer.Ordinal);
         foreach(var field in raw.Split('\0'))
         {
             if(field.Length==0)
@@ -154,15 +162,17 @@ public sealed class ReadOnlyGit
                 // No stat, opening, traversal or command in unapproved external worktrees.
                 var normalized=OperatingSystem.IsWindows()?full.ToUpperInvariant():full;
                 var id=Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.UTF8.GetBytes(project.ToString("D")+"\n"+normalized)));
-                trees.Add(new(id,SamePath(full,root),bare,detached,branch,sha));
-                path=sha=branch=null;bare=detached=false;
+                if(!seenPaths.Add(id)) throw new GitDiscoveryException("Duplicate worktree identity.");
+                trees.Add(new(id,SamePath(full,root),bare,detached,branch,sha){IsLocked=locked,IsPrunable=prunable});
+                path=sha=branch=null;bare=detached=locked=prunable=false;
             }
             else if(field.StartsWith("worktree ",StringComparison.Ordinal) && path is null) path=field[9..];
             else if(field.StartsWith("HEAD ",StringComparison.Ordinal) && path is not null && sha is null && ValidSha(field[5..])) sha=field[5..];
             else if(field.StartsWith("branch refs/heads/",StringComparison.Ordinal) && path is not null && branch is null && field.Length is >18 and <=1042) branch=field[18..];
             else if(field=="bare" && path is not null && !bare) bare=true;
             else if(field=="detached" && path is not null && !detached) detached=true;
-            else if(field=="locked" || field=="prunable" || field.StartsWith("locked ",StringComparison.Ordinal) || field.StartsWith("prunable ",StringComparison.Ordinal)) { }
+            else if(path is not null && !locked && (field=="locked" || field.StartsWith("locked ",StringComparison.Ordinal))) locked=true;
+            else if(path is not null && !prunable && (field=="prunable" || field.StartsWith("prunable ",StringComparison.Ordinal))) prunable=true;
             else throw new GitDiscoveryException("Unrecognized worktree metadata.");
         }
         if(path is not null || trees.Count==0 || trees.Count(t=>t.IsCurrent)!=1) throw new GitDiscoveryException("Worktree boundaries invalid.");

@@ -204,6 +204,49 @@ public sealed class DiscoveryTests : IDisposable
         AssertNoWrites(before);
     }
 
+    [Fact]
+    public async Task BranchNameCollisionAndLockedWorktreeKeepExactIdentity()
+    {
+        Commit();Run("tag","trunk");
+        string external=Path.Combine(basePath,"locked");
+        Run("worktree","add","-b","feature",external);
+        Run("worktree","lock","--reason","SYNTHETIC-PRIVATE-REASON",external);
+        var before=GitFiles();
+        var observation=await Observe();
+        Assert.Equal("trunk",observation.Branch);
+        Assert.True(Assert.Single(observation.Worktrees,x=>!x.IsCurrent).IsLocked);
+        Assert.DoesNotContain("SYNTHETIC-PRIVATE-REASON",System.Text.Json.JsonSerializer.Serialize(observation));
+        AssertNoWrites(before);
+    }
+
+    [Fact]
+    public async Task BareCommonRepositoryWithAuthorizedLinkedWorktree()
+    {
+        Commit();
+        var bare=Path.Combine(basePath,"bare.git");
+        Run("clone","--bare",root,bare);
+        var linked=Path.Combine(basePath,"linked");
+        Run("--git-dir="+bare,"worktree","add","-b","linked",linked);
+        var observed=await new ReadOnlyGit(git).DiscoverAsync(linked,project,key);
+        Assert.Equal("linked",observed.Branch);
+        Assert.True(Assert.Single(observed.Worktrees,x=>!x.IsCurrent).IsBare);
+        Assert.Single(observed.History.Commits);
+    }
+
+    [Fact]
+    public async Task PrunableWorktreeIsReportedWithoutPublishingReason()
+    {
+        Commit();
+        var external=Path.Combine(basePath,"gone");
+        Run("worktree","add","-b","gone",external);
+        Directory.Delete(external,true);
+        var before=GitFiles();
+        var observation=await Observe();
+        Assert.True(Assert.Single(observation.Worktrees,x=>!x.IsCurrent).IsPrunable);
+        Assert.True(observation.History.MissingTips);
+        AssertNoWrites(before);
+    }
+
     public void Dispose()
     {
         CryptographicOperations.ZeroMemory(key);
