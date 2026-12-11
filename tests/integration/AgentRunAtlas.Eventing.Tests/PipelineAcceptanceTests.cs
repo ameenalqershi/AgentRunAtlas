@@ -212,6 +212,26 @@ public sealed class PipelineAcceptanceTests(ITestOutputHelper output):IDisposabl
             await Assert.ThrowsAsync<SourceGenerationRequiredException>(async()=>await new ClaudeLogPump(reader,journal).ReadAndPersistAsync(stream,new(Guid.NewGuid())));
             Assert.Equal(stream.Length,journal.Cursor);
         }
+        long finalOffset=stream.Length;
+        stream.Dispose();pin.Dispose();
+        File.Delete(file);
+        Assert.False(File.Exists(file));
+        using(var journal=new ClaudeJournal(db,authorized,source,provider,Source,key))
+        {
+            var receipts=new List<ClaudeReceipt>();long cursor=0;
+            while(cursor<finalOffset)
+            {
+                var page=journal.ReadCommitted(cursor,2,finalOffset);
+                Assert.Equal(finalOffset,page.HighWatermark);
+                Assert.True(page.NextOffset>cursor);
+                receipts.AddRange(page.Records);cursor=page.NextOffset;
+            }
+            Assert.Equal(5,receipts.Count);
+            Assert.Equal(new[]{ClaudeEffectKind.ToolStarted,ClaudeEffectKind.ToolCompleted,
+                ClaudeEffectKind.TaskReported,ClaudeEffectKind.SourceGap},receipts.SelectMany(x=>x.Result.Effects).Select(x=>x.Kind));
+            Assert.Equal(4,receipts.SelectMany(x=>x.Result.Effects).Select(x=>x.Id).Distinct().Count());
+            Assert.Equal(finalOffset,cursor);
+        }
         Assert.DoesNotContain("SYNTHETIC-PRIVATE-OUTPUT",Encoding.UTF8.GetString(File.ReadAllBytes(db)));
     }
     [Fact]

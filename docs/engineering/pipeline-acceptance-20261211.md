@@ -75,3 +75,16 @@ migration, quota and tampered discard metadata. This closes the previous
 provider-local reader-gap limitation, not the common EVT-01 multi-effect
 publication contract. Hook/log deduplication, actual provider-version fixtures,
 production composition, browser and independent review remain open.
+
+## Follow-up: committed receipt delivery
+
+ADP-01 1c010ff exposes a bounded authenticated committed receipt page.
+After the existing physical Claude transcript fixture is fully persisted, the
+integration test closes the native file and root handles, deletes the actual
+transcript, reopens the journal and retrieves all five receipts through two-record
+pages. Four distinct effects remain available, in order, including the atomic
+two-effect result and explicit source gap; duplicate rows have no new effects.
+Local integration 11/11, Claude 85/85. Previous synchronized dependency
+revision 69d986c passed four-runner CI and Claude revision 63aa90f passed 13/13.
+The newest revisions require fresh CI. Common normalized EVT-01 atomic projection
+and durable consumer checkpointing are still open.
