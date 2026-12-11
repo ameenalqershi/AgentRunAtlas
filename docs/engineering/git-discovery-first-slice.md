@@ -5,3 +5,22 @@ Provisional base SEC-01 a97d5f7; no changes to prior modules or MON-02. Owner su
 Trust: Git executable, repository configuration, Git directory pointers and owner-controlled topology must be trusted. A hostile repository configuration (e.g. filters/includes) is not sandboxed; no guarantee of absence of external reads or subprocesses in that scenario. Git observations are not a transactional snapshot; only HEAD changes detected by before/after checks are rejected. No attribution of changes to an agent. No history/graph aggregation or product-wide composition in this first slice.
 
 Five Linux integration tests pass using real Git, synthetic repos and SHA-256 comparison of Git file content before and after: unborn, dirty/CRLF and detached, external worktree redaction/isolation, invalid roots, disabled configured fsmonitor. Cross-platform exact-SHA CI, bounded process failure fixtures, graph integration and independent review remain. No completion or merge claim.
+
+## Second slice: explicit history, graph evidence and failure qualification
+
+Reference studied: AgentTrail MIT v0.4.1, 3785d4ea62ca58b9ded853b2e4c3b99f12c02c97, bin/lib/git-scan.mjs and bin/lib/workstreams.mjs. Its read-only worker, bounded history, local/remote refs and detached worktrees inform this implementation. Its time-window ranking, subject/author-time equivalence, area heuristics and branch-card ownership are not copied or asserted as proven parity.
+
+| Mechanism | Reference design | Atlas implementation |
+| --- | --- | --- |
+| Process execution | Fixed read-only commands, optional locks off, 512 MiB maximum buffer | Fixed argument list, optional locks off, 4 MiB stdout and 64 KiB stderr per command, aggregate deadline and cancellation, one active discovery per instance |
+| History | Up to 4000 activity commits and 20000 shape commits, time windows | Exact SHA parent graph, default 4000 nodes, configurable maximum 20000, one extra row detects truncation |
+| Worktrees | Discover paths and probe selected worktree status | Project-keyed path IDs, only authorized current worktree status |
+| Landed evidence | SHA reachability plus subject/time equivalence | SHA reachability only; shallow/truncated or missing ancestry yields Unknown, never false negative from missing evidence |
+| Ref identity | Branch-name grouping | Local and remote namespaces kept separate |
+| Read consistency | Periodic ref/worktree fingerprint | Before/after ref, worktree and HEAD equality checks; ABA and concurrent working-tree mutations still possible |
+
+Read history via validated SHA tips on stdin, including detached worktrees, with no fetch and no commit subject or author content. Iterative graph validates cycles and bounds, and resolves ancestor reachability from actual parent edges. This is not branch ownership attribution, a full history timeline or a performance superiority claim. Git executable and repository/configuration trust remain mandatory; external includes/filters and concurrent hostile filesystem mutation are not sandboxed. Product graph visualization, history window ranking, path-to-component mapping and independent review remain later acceptance work.
+
+Local Linux qualification: 35/35 tests passed, 0 failed, 0 skipped. Real Git fixtures cover actual merge parents, divergent branches with the same subject, remote refs, shallow clone, truncated history, linked root, dirty/CRLF, detached, unborn and external worktree. Git-file hashes and modification timestamps are compared before/after. Separate executable fixtures exercise malformed protocol, ref/HEAD races, invalid input, missing executable, stdout/stderr budgets, malformed UTF-8, nonzero exit, real process kill on deadline/cancellation and admission. Graph fixture traverses 20000 commits iteratively and rejects invalid/cyclic input. These process protocol fixtures are not claims of actual concurrent Git mutation.
+
+Coverlet collector 6.0.4 Cobertura, local Release measurement of AgentRunAtlas.Git and AgentRunAtlas.Graph only: 203/203 executable lines (100%), 263/282 instrumented branches (93.26%); Git branch coverage 91.89%, Graph branch coverage 98.33%. These counts do not establish complete behavior coverage. Reproduce with locked restore, then dotnet test on tests/integration/AgentRunAtlas.Git.Tests with -c Release --no-restore --collect "XPlat Code Coverage". The collector needs a valid private artifact directory in environments without one. No unrelated module coverage or benchmark claim.
