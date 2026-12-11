@@ -74,7 +74,7 @@ public sealed class ClaudeAdapter : IDisposable
                 var newCalls=new HashSet<AtlasId>();
                 var nextDetached=new HashSet<AtlasId>(detached);
                 void Emit(ClaudeEffectKind kind,AtlasId? call=null,AtlasId? task=null,ClaudeTaskStatus? status=null)
-                    =>effects.Add(new(Id("effect",rowId+"|"+effects.Count.ToString(CultureInfo.InvariantCulture)),kind,at,call,task,status));
+                    =>effects.Add(new(Id("effect",rowId.ToString()+"|"+effects.Count.ToString(CultureInfo.InvariantCulture)),kind,at,call,task,status));
                 void End(ClaudeEffectKind kind)
                 {
                     foreach(var call in next.Keys.OrderBy(x=>x.ToString(),StringComparer.Ordinal))Emit(ClaudeEffectKind.ToolAbandoned,call);
@@ -126,7 +126,7 @@ public sealed class ClaudeAdapter : IDisposable
                             else if(text?.StartsWith("<local-command-",StringComparison.Ordinal)==true||
                                 text?.StartsWith("<command-name>",StringComparison.Ordinal)==true||
                                 text?.StartsWith("<command-message>",StringComparison.Ordinal)==true) { }
-                            else if(text?.StartsWith("<task-notification>",StringComparison.Ordinal)==true)
+                            else if(text?.StartsWith("<task-notification",StringComparison.Ordinal)==true)
                             {
                                 var notified=NotificationCall(text);
                                 if(notified is not null)
@@ -253,8 +253,9 @@ public sealed class ClaudeAdapter : IDisposable
         {
             using var reader=XmlReader.Create(new StringReader(text),new XmlReaderSettings
                 {DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=8192});
-            var root=XDocument.Load(reader).Root;
-            if(root?.Name!="task-notification")return null;
+            // A successfully parsed XML document must have a document element.
+            var root=XDocument.Load(reader).Root!;
+            if(root.Name!="task-notification")return null;
             var ids=root.Elements("tool-use-id").Take(2).ToArray();
             var states=root.Elements("status").Take(2).ToArray();
             if(ids.Length!=1||states.Length!=1||ids[0].HasElements||states[0].HasElements||
@@ -276,9 +277,11 @@ public sealed class ClaudeAdapter : IDisposable
         try
         {
             // Lexical classification only; never opens cwd or any referenced file.
-            var path=Path.GetFullPath(cwd);
-            var relative=Path.GetRelativePath(root,path);
-            return relative=="."||(!Path.IsPathRooted(relative)&&relative!=".."&&!relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal));
+            // Match the exact approved path spelling, including on a case-sensitive
+            // directory hosted by an otherwise case-insensitive operating system.
+            var path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(cwd));
+            var prefix=Path.EndsInDirectorySeparator(root)?root:root+Path.DirectorySeparatorChar;
+            return string.Equals(root,path,StringComparison.Ordinal)||path.StartsWith(prefix,StringComparison.Ordinal);
         }
         catch(ArgumentException){return false;}
     }
