@@ -64,11 +64,12 @@ public sealed class SqliteEventStore
                 CREATE TABLE batches (scope TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(scope, start, end));
                 CREATE TABLE ranges (scope TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY(scope,start));
                 CREATE TABLE session_observations (scope TEXT NOT NULL, session_id TEXT NOT NULL, kind TEXT NOT NULL, occurred_ticks INTEGER NOT NULL, position INTEGER NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(scope,session_id));
-                PRAGMA user_version = 2;
+                CREATE TABLE work_observations (scope TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT NOT NULL, turn_id TEXT NOT NULL, kind TEXT NOT NULL, occurred_ticks INTEGER NOT NULL, position INTEGER NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(scope,session_id,run_id,turn_id));
+                PRAGMA user_version = 3;
                 """);
             schema.ExecuteNonQuery();
         }
-        else if (value != 2) throw new InvalidOperationException("Unsupported storage schema.");
+        else if (value != 3) throw new InvalidOperationException("Unsupported storage schema.");
         using (var index = Command(db,tx,"CREATE UNIQUE INDEX IF NOT EXISTS events_source_position ON events(scope,position);"))
             index.ExecuteNonQuery();
         tx.Commit();
@@ -116,6 +117,21 @@ public sealed class SqliteEventStore
         using var db=Open();
         using var cmd=Command(db,null,"SELECT kind,occurred_ticks,position,evidence FROM session_observations WHERE scope=$s AND session_id=$i;",("$s",scope.Key),("$i",session.ToString()));
         using var reader=cmd.ExecuteReader();
+        return reader.Read() ? new(reader.GetString(0),new DateTimeOffset(reader.GetInt64(1),TimeSpan.Zero),reader.GetInt64(2),reader.GetString(3)) : null;
+    }
+
+    /// <summary>Latest explicit observation for a run or turn, not a verified lifecycle state.</summary>
+    public SessionObservation? GetWorkObservation(SourceScope scope, RunKey run, AtlasId? turnId = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(run);
+        if (run.Session.DeviceId != scope.DeviceId || run.Session.ProjectId != scope.ProjectId ||
+            run.Session.Provider != scope.Provider)
+            throw new ArgumentException("Work identity outside source scope.");
+        using var db = Open();
+        using var cmd = Command(db,null,"SELECT kind,occurred_ticks,position,evidence FROM work_observations WHERE scope=$s AND session_id=$i AND run_id=$r AND turn_id=$t;",
+            ("$s",scope.Key),("$i",run.Session.SessionId.ToString()),("$r",run.RunId.ToString()),("$t",turnId?.ToString() ?? ""));
+        using var reader = cmd.ExecuteReader();
         return reader.Read() ? new(reader.GetString(0),new DateTimeOffset(reader.GetInt64(1),TimeSpan.Zero),reader.GetInt64(2),reader.GetString(3)) : null;
     }
 
@@ -266,6 +282,19 @@ public sealed class SqliteEventStore
                     ON CONFLICT(scope,session_id) DO UPDATE SET kind=excluded.kind,occurred_ticks=excluded.occurred_ticks,position=excluded.position,evidence=excluded.evidence
                     WHERE excluded.occurred_ticks > occurred_ticks OR (excluded.occurred_ticks=occurred_ticks AND excluded.position>position);
                     """,("$s",key),("$i",session),("$k",dto.Kind),("$t",time.UtcTicks),("$p",value.Key.Position),("$e",dto.Evidence));
+                observation.ExecuteNonQuery();
+            }
+            if (value.Times.OccurredAt is { } workTime && value.Run is { } run &&
+                value.Kind is EventKind.RunStarted or EventKind.RunCompleted or EventKind.RunFailed or EventKind.TurnStarted or EventKind.TurnCompleted)
+            {
+                var dto=EventNormalizer.ToContract(value);
+                var turnId=value.Kind is EventKind.TurnStarted or EventKind.TurnCompleted ? value.Turn!.TurnId.ToString() : "";
+                using var observation=Command(db,tx,"""
+                    INSERT INTO work_observations VALUES ($s,$i,$r,$u,$k,$t,$p,$e)
+                    ON CONFLICT(scope,session_id,run_id,turn_id) DO UPDATE SET kind=excluded.kind,occurred_ticks=excluded.occurred_ticks,position=excluded.position,evidence=excluded.evidence
+                    WHERE excluded.occurred_ticks > occurred_ticks OR (excluded.occurred_ticks=occurred_ticks AND excluded.position>position);
+                    """,("$s",key),("$i",session),("$r",run.RunId.ToString()),("$u",turnId),("$k",dto.Kind),
+                    ("$t",workTime.UtcTicks),("$p",value.Key.Position),("$e",dto.Evidence));
                 observation.ExecuteNonQuery();
             }
         }
