@@ -22,6 +22,8 @@ public sealed class DiscoveryTests : IDisposable
         Run("config","user.name","Synthetic Fixture");
         Run("config","user.email","fixture@example.invalid");
         Run("config","core.autocrlf","false");
+        Run("config","maintenance.auto","false");
+        Run("config","gc.auto","0");
     }
 
     private string Run(params string[] args)
