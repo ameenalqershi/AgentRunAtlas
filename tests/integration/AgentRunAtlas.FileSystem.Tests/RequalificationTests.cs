@@ -251,6 +251,62 @@ public sealed class RequalificationTests:IDisposable
         finally{cancel.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>task);}
     }
 
+    [Fact]
+    public void RescanBudgetFailureAfterRegistrationDoesNotPublishPartialDelta()
+    {
+        var path=Source;bool mutate=true;
+        using var monitor=new ProjectFileMonitor(path,new(entryBudget:1),watchPath=>
+        {
+            if(mutate)
+            {
+                mutate=false;
+                File.WriteAllText(Path.Combine(path,"one"),"one");
+                File.WriteAllText(Path.Combine(path,"two"),"two");
+            }
+            return new FileSystemWatcher(watchPath);
+        },watcher=>watcher.EnableRaisingEvents=true);
+        var incomplete=monitor.Refresh();
+        Assert.False(incomplete.Complete);Assert.Empty(incomplete.Activities);Assert.Equal(0,incomplete.WatchCount);
+        File.Delete(Path.Combine(path,"two"));
+        var recovered=monitor.Refresh();
+        Assert.True(recovered.Complete);Assert.True(recovered.OverflowRecovery);Assert.Empty(recovered.Activities);
+    }
+
+    [Fact]
+    public void DeliveryAcknowledgesOnlyCommittedOrExactReplayAndNeverFullDatabase()
+    {
+        var batch=new WatchRefresh(true,WatchCoverage.NativeHints,1,false,
+            Enumerable.Range(0,2000).Select(i=>new FileActivity("file"+i,FileChangeKind.Created)).ToArray());
+        using(var limited=new FileActivityJournal(Db,project,new byte[32],16))
+        {
+            Assert.False(MonitorLoop.TryDeliver(limited,batch,CancellationToken.None));
+            Assert.Empty(limited.Read(batch.BatchId));
+        }
+        using var journal=Journal();
+        Assert.True(MonitorLoop.TryDeliver(journal,batch,CancellationToken.None));
+        Assert.True(MonitorLoop.TryDeliver(journal,batch,CancellationToken.None));
+        Assert.Throws<InvalidDataException>(()=>MonitorLoop.TryDeliver(journal,batch with {Activities=[]},CancellationToken.None));
+        using var cancel=new CancellationTokenSource();cancel.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(()=>MonitorLoop.TryDeliver(journal,batch,cancel.Token));
+    }
+
+    [Fact]
+    [Trait("Platform","LinuxNative")]
+    public void ActualNativeMetadataErrorsRejectMissingEntriesAndNonDirectories()
+    {
+        Assert.True(OperatingSystem.IsLinux());
+        var path=Source;
+        var file=Path.Combine(path,"file");File.WriteAllText(file,"fixture");
+        Assert.Throws<UnauthorizedAccessException>(()=>new LinuxDirectoryIdentity(file));
+        using var identity=new LinuxDirectoryIdentity(path);
+        using var directory=identity.PinDirectory("");
+        Assert.Throws<IOException>(()=>LinuxDirectoryIdentity.ReadEntry(directory,"missing"));
+        Assert.Throws<UnauthorizedAccessException>(()=>identity.PinDirectory("file"));
+        using var regular=File.OpenHandle(file,FileMode.Open,FileAccess.Read);
+        Assert.Throws<UnauthorizedAccessException>(()=>LinuxDirectoryIdentity.Identify(regular));
+        using var invalid=new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(-1),false);
+        Assert.Throws<UnauthorizedAccessException>(()=>LinuxDirectoryIdentity.Identify(invalid));
+    }
     private void Execute(string sql)
     {
         using var db=new SqliteConnection($"Data Source={Db};Pooling=False");db.Open();

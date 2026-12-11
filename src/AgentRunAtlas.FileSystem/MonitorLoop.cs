@@ -37,21 +37,23 @@ public sealed class MonitorLoop(ProjectFileMonitor monitor,TimeProvider? clock=n
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(journal);
-        return RunAsync((batch,ct)=>
+        return RunAsync((batch,ct)=>ValueTask.FromResult(TryDeliver(journal,batch,ct)),debounce,reconciliationInterval,cancellationToken);
+    }
+
+    internal static bool TryDeliver(FileActivityJournal journal,WatchRefresh batch,CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                var status=journal.Write(batch);
-                if(status==JournalWrite.Conflict) throw new InvalidDataException("Activity batch identity conflict.");
-                return ValueTask.FromResult(true);
-            }
-            catch(Microsoft.Data.Sqlite.SqliteException ex) when(ex.SqliteErrorCode is 5 or 6 or 13)
-            {
-                // Busy, locked or full: keep the pending batch and retry without acknowledging it.
-                return ValueTask.FromResult(false);
-            }
-        },debounce,reconciliationInterval,cancellationToken);
+            var status=journal.Write(batch);
+            if(status==JournalWrite.Conflict)throw new InvalidDataException("Activity batch identity conflict.");
+            return true;
+        }
+        catch(Microsoft.Data.Sqlite.SqliteException ex) when(ex.SqliteErrorCode is 5 or 6 or 13)
+        {
+            // Busy, locked or full: keep the pending batch and retry without acknowledging it.
+            return false;
+        }
     }
 
     public async Task RunAsync(Func<WatchRefresh,CancellationToken,ValueTask<bool>> deliver,
