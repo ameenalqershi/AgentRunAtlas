@@ -167,7 +167,14 @@ public static partial class PlanParser
         var parts=value.Split('/');
         return parts.Length<=64&&parts.All(x=>x.Length is >0 and <=255&&x is not ("." or "..")&&
             !x.EndsWith('.')&&!x.EndsWith(' ')&&!x.Any(c=>char.IsControl(c)||c is '<' or '>' or '"' or '|' or '[' or ']' or '{' or '}')&&
-            (!x.Contains("**",StringComparison.Ordinal)||x=="**"));
+            (!x.Contains("**",StringComparison.Ordinal)||x=="**")&&!DeviceName(x));
+    }
+    private static bool DeviceName(string value)
+    {
+        var stem=value.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+        return stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
+            (stem.Length==4 && (stem.StartsWith("COM",StringComparison.Ordinal)||stem.StartsWith("LPT",StringComparison.Ordinal)) &&
+             stem[3] is >= '0' and <= '9' or '¹' or '²' or '³');
     }
     private static PlanStatus Aggregate(List<Node> tasks)
         =>tasks.Any(t=>t.Status==PlanStatus.Blocked)?PlanStatus.Blocked:tasks.Any(t=>t.Status==PlanStatus.Active)?PlanStatus.Active:

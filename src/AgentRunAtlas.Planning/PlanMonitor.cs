@@ -16,8 +16,11 @@ public sealed class PlanMonitor:IDisposable
     private DateTimeOffset? accepted;
     private long revision;
     private bool disposed;
-    public PlanMonitor(Guid projectId,string approvedRoot)
+    private readonly Action? betweenReads;
+    public PlanMonitor(Guid projectId,string approvedRoot):this(projectId,approvedRoot,null){}
+    internal PlanMonitor(Guid projectId,string approvedRoot,Action? betweenReads)
     {
+        this.betweenReads=betweenReads;
         if(projectId==Guid.Empty)throw new ArgumentException("Project required.");
         project=projectId;
         root=Path.GetFullPath(approvedRoot);
@@ -51,6 +54,7 @@ public sealed class PlanMonitor:IDisposable
                 }
                 // Detect a replaced inode and changed content before publication. Not an atomic
                 // snapshot against adversarial ABA writes; owner-controlled root required.
+                betweenReads?.Invoke();
                 var (again,secondIdentity)=pinned.OpenReadWithIdentity("PLAN.md");
                 using(again)
                 {

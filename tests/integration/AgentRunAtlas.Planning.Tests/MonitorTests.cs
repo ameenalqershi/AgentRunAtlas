@@ -82,5 +82,111 @@ public sealed class MonitorTests:IDisposable
             File.Delete(Plan);
         }
     }
-    public void Dispose()=>Directory.Delete(root,true);
+    [Fact]
+    public void ActualConcurrentRewriteBetweenPinnedReadsKeepsLastValid()
+    {
+        File.WriteAllText(Plan,Valid);
+        bool mutate=false;
+        using var monitor=new PlanMonitor(project,root,()=>
+        {
+            if(mutate)File.WriteAllText(Plan,Valid.Replace("[ ]","[x]",StringComparison.Ordinal));
+        });
+        var first=monitor.Refresh(now);
+        mutate=true;
+        var invalid=monitor.Refresh(now.AddMinutes(1));
+        Assert.Equal("concurrent-change",invalid.Error!.Code);
+        Assert.Same(first.LastValid,invalid.LastValid);
+        Assert.Equal(1,invalid.Revision);
+        mutate=false;
+        var recovered=monitor.Refresh(now.AddMinutes(2));
+        Assert.Equal(2,recovered.Revision);
+        Assert.Equal(PlanStatus.Done,recovered.LastValid!.Components[0].Status);
+    }
+
+    [Fact]
+    public async Task PeriodicLoopPublishesMissingInvalidAndRestoredViews()
+    {
+        using var monitor=new PlanMonitor(project,root);
+        var loop=new PlanRefreshLoop(monitor);
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var seen=new List<PlanAvailability>();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>loop.RunAsync(async (view,ct)=>
+        {
+            seen.Add(view.Availability);
+            switch(seen.Count)
+            {
+                case 1:
+                    await Assert.ThrowsAsync<InvalidOperationException>(()=>loop.RunAsync((_,_)=>ValueTask.CompletedTask,TimeSpan.FromMilliseconds(100),ct));
+                    File.WriteAllText(Plan,Valid);break;
+                case 2: File.WriteAllText(Plan,Valid+"needs: [missing]");break;
+                case 3: Assert.NotNull(view.LastValid);File.Delete(Plan);break;
+                case 4: Assert.NotNull(view.LastValid);File.WriteAllText(Plan,Valid);break;
+                case 5: Assert.Equal(1,view.Revision);cancel.Cancel();break;
+            }
+        },TimeSpan.FromMilliseconds(100),cancel.Token));
+        Assert.Equal(new[]{PlanAvailability.Missing,PlanAvailability.Declared,PlanAvailability.Invalid,
+            PlanAvailability.Missing,PlanAvailability.Declared},seen);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(()=>loop.RunAsync((_,_)=>ValueTask.CompletedTask,TimeSpan.Zero,CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RealGitFallbackAndPlanReturnPreserveDeclaredIdentity()
+    {
+        var name=OperatingSystem.IsWindows()?"git.exe":"git";
+        var git=(Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
+            .Select(x=>Path.Combine(x.Trim('"'),name)).First(File.Exists);
+        void Run(params string[] args)
+        {
+            var start=new System.Diagnostics.ProcessStartInfo(git){WorkingDirectory=root,UseShellExecute=false,
+                RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
+            foreach(var arg in args)start.ArgumentList.Add(arg);
+            using var process=System.Diagnostics.Process.Start(start)!;
+            var output=process.StandardOutput.ReadToEndAsync();
+            var error=process.StandardError.ReadToEndAsync();
+            Assert.True(process.WaitForExit(10000));
+            Assert.True(process.ExitCode==0,error.GetAwaiter().GetResult());
+            _=output.GetAwaiter().GetResult();
+        }
+        Run("init","-b","trunk");Run("config","user.name","Fixture");
+        Run("config","user.email","fixture@example.invalid");Run("config","maintenance.auto","false");
+        File.WriteAllText(Path.Combine(root,"fixture.txt"),"fixture");
+        Run("add","fixture.txt");Run("commit","-m","Fixture");
+        Run("branch","feature");
+        File.WriteAllText(Plan,Valid);
+        using var monitor=new PlanMonitor(project,root);
+        var first=monitor.Refresh(now);
+        File.Delete(Plan);
+        var gitObservation=await new AgentRunAtlas.Git.ReadOnlyGit(git).DiscoverAsync(root,project,new byte[32]);
+        var fallback=PlanProjection.Compose(monitor.Refresh(now.AddMinutes(1)),gitObservation);
+        Assert.Equal(PlanEvidence.Inferred,fallback.DisplayEvidence);
+        Assert.Equal(2,fallback.Inference!.Branches.Count);
+        Assert.Same(first.LastValid,fallback.Declaration.LastValid);
+        File.WriteAllText(Plan,Valid);
+        var restored=PlanProjection.Compose(monitor.Refresh(now.AddMinutes(2)),gitObservation);
+        Assert.Equal(PlanEvidence.Declared,restored.DisplayEvidence);
+        Assert.Equal(1,restored.Declaration.Revision);
+        Assert.Equal("task",restored.Declaration.LastValid!.Components[0].Tasks[0].Id);
+        Assert.Null(restored.Inference);
+    }
+
+    [Fact]
+    public async Task LoopReleasesAdmissionAfterPublisherFailureOrCancellation()
+    {
+        using var monitor=new PlanMonitor(project,root);
+        var loop=new PlanRefreshLoop(monitor);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>loop.RunAsync((_,_)=>throw new InvalidOperationException("fixture"),
+            TimeSpan.FromMilliseconds(100),CancellationToken.None));
+        using var canceled=new CancellationTokenSource();canceled.Cancel();
+        await loop.RunAsync((_,_)=>throw new InvalidOperationException("must not publish"),TimeSpan.FromMilliseconds(100),canceled.Token);
+        await Assert.ThrowsAsync<ArgumentNullException>(()=>loop.RunAsync(null!,TimeSpan.FromMilliseconds(100),CancellationToken.None));
+    }
+
+    public void Dispose()
+    {
+        var git=Path.Combine(root,".git");
+        if(Directory.Exists(git))
+            foreach(var file in Directory.EnumerateFiles(git,"*",SearchOption.AllDirectories))
+                File.SetAttributes(file,FileAttributes.Normal);
+        Directory.Delete(root,true);
+    }
 }

@@ -15,6 +15,15 @@
       "agentrunatlas.domain": {
         "type": "Project"
       },
+      "agentrunatlas.git": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Graph": "[1.0.0, )"
+        }
+      },
+      "agentrunatlas.graph": {
+        "type": "Project"
+      },
       "agentrunatlas.security": {
         "type": "Project",
         "dependencies": {

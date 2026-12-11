@@ -97,6 +97,9 @@ public sealed class PlanTests
     [InlineData("src/./a")]
     [InlineData("src/a.")]
     [InlineData("src/<a>")]
+    [InlineData("src/NUL.txt")]
+    [InlineData("src/COM1")]
+    [InlineData("src/LPT9.txt")]
     public void RejectsUnsafeGlob(string glob)
         =>Assert.Equal("unsafe-glob",Parse("## A {#a}\nfiles: ["+glob+"]").Error!.Code);
     [Fact]
@@ -111,6 +114,16 @@ public sealed class PlanTests
         var result=Parse("\ufeff"+Header+"\r\n```md\r\n## Fake {#fake}\r\n```\r\n- [ ] Real {#real}");
         Assert.Single(result.Document!.Components);
         Assert.Equal("real",Assert.Single(result.Document.Components[0].Tasks).Id);
+    }
+    [Fact]
+    public void DecisionAndEdgeBudgetsRejectOversizedStructures()
+    {
+        var decisions=Header+"## decisions\n"+string.Concat(Enumerable.Repeat("- fixture\n",257));
+        Assert.Equal("decision-limit",Parse(decisions).Error!.Code);
+        var edges=new StringBuilder();
+        var refs=string.Join(",",Enumerable.Range(0,128).Select(i=>"n"+i));
+        for(int i=0;i<130;i++)edges.Append("## Component {#n").Append(i).Append("}\nlinks: [").Append(refs).Append("]\n");
+        Assert.Equal("edge-limit",Parse(edges.ToString()).Error!.Code);
     }
     [Fact]
     public void LargeGraphIsIterativeAndBounded()
