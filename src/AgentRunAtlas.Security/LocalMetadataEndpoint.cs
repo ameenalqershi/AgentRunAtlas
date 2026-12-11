@@ -34,6 +34,21 @@ public sealed class LocalMetadataEndpoint
 
     public bool TryRead(out AgentEvent? value) => queue.Reader.TryRead(out value);
 
+    // The normal .NET/JavaScript JSON client may include an explicit UTF-8 charset.
+    // Accept exactly one media type and at most one supported charset parameter.
+    private static bool IsUtf8Json(Microsoft.Extensions.Primitives.StringValues values)
+    {
+        if(values.Count!=1 || !System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(values[0],out var type) ||
+            !string.Equals(type.MediaType,"application/json",StringComparison.OrdinalIgnoreCase))
+            return false;
+        if(type.Parameters.Count==0)return true;
+        if(type.Parameters.Count!=1)return false;
+        var parameter=type.Parameters.Single();
+        return string.Equals(parameter.Name,"charset",StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(parameter.Value,"utf-8",StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(parameter.Value,"\"utf-8\"",StringComparison.OrdinalIgnoreCase));
+    }
+
     public async Task HandleAsync(HttpContext context)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -50,7 +65,7 @@ public sealed class LocalMetadataEndpoint
             !headers.Authorization.ToString().StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase) ||
             !grant.Allows(headers.Authorization.ToString()[7..],device,project,provider,generation,clock.GetUtcNow()))
         { context.Response.StatusCode = 401; return; }
-        if (!string.Equals(request.ContentType,"application/json",StringComparison.OrdinalIgnoreCase))
+        if (!IsUtf8Json(headers.ContentType))
         { context.Response.StatusCode = 415; return; }
         if (request.ContentLength > EventJson.MaxBytes) { context.Response.StatusCode = 413; return; }
         if (!readers.Wait(0)) { context.Response.StatusCode = 429; return; }

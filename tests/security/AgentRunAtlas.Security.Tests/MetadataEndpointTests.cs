@@ -45,6 +45,24 @@ public sealed class MetadataEndpointTests
         return c;
     }
 
+    [Theory]
+    [InlineData("application/json",202)]
+    [InlineData("application/json; charset=utf-8",202)]
+    [InlineData("Application/JSON; Charset=\"UTF-8\"",202)]
+    [InlineData("application/json; charset=utf-16",415)]
+    [InlineData("application/json; charset=utf-8; charset=utf-8",415)]
+    [InlineData("application/json; other=value",415)]
+    [InlineData("application/json, text/html",415)]
+    [InlineData("text/plain; charset=utf-8",415)]
+    public async Task MediaTypeAcceptsOnlyUnambiguousUtf8Json(string mediaType,int expected)
+    {
+        var (endpoint,token)=Create();
+        var request=Request(token,Body());request.Request.ContentType=mediaType;
+        await endpoint.HandleAsync(request);
+        Assert.Equal(expected,request.Response.StatusCode);
+        Assert.Equal(expected==202,endpoint.TryRead(out _));
+    }
+
     [Fact]
     public async Task MetadataOnlyAndOverflowRecovery()
     {
