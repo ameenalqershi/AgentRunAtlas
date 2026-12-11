@@ -42,6 +42,10 @@ public sealed class AdapterTests:IDisposable
         using var foreign=new ClaudeAdapter(new(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.SessionId),source,provider,root,key);
         Assert.NotEqual(first.Effects[0].Id,foreign.Read(bytes).Effects[0].Id);
         Assert.Equal(RowStatus.Rejected,one.Read(Row("user","text",session:Guid.NewGuid())).Status);
+        var left=one.Read(Row("user","text",cwd:root+"-other"));
+        Assert.Equal(RowStatus.Accepted,left.Status);
+        Assert.Equal(new[]{ClaudeEffectKind.ToolAbandoned,ClaudeEffectKind.ScopeUnavailable},left.Effects.Select(x=>x.Kind));
+        Assert.All(left.Effects,x=>Assert.Null(x.At));
         Assert.Equal(RowStatus.Ignored,one.Read(Row("user","text",cwd:root+"-other")).Status);
         Assert.Equal(RowStatus.Accepted,one.Read(Row("user","text",cwd:Path.Combine(root,"src"))).Status);
         Assert.Equal(RowStatus.Ignored,one.Read(Row("user","text",side:true)).Status);
@@ -207,6 +211,19 @@ public sealed class AdapterTests:IDisposable
         Assert.Equal(RowStatus.Rejected,a.Read(bytes).Status);
         Assert.Equal(RowStatus.Rejected,a.Read(Encoding.UTF8.GetBytes("{\"ignored\":{\"x\":1,\"x\":2}}")).Status);
         Assert.Equal(RowStatus.Rejected,a.Read(Encoding.UTF8.GetBytes("[]")).Status);
+    }
+    [Fact]
+    public void ScopeDepartureInvalidatesDetachedWorkWithoutFalseCompletion()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("agent","Agent")}));
+        var launched=a.Read(Row("user",new[]{Result("agent")},new{status="async_launched"}));
+        var left=a.Read(Row("user","SYNTHETIC-SECRET",cwd:root+"-foreign"));
+        Assert.Equal(new[]{ClaudeEffectKind.SubagentUnknown,ClaudeEffectKind.ScopeUnavailable},left.Effects.Select(x=>x.Kind));
+        Assert.Equal(launched.Effects[1].CallId,left.Effects[0].CallId);
+        Assert.DoesNotContain("SYNTHETIC-SECRET",JsonSerializer.Serialize(left));
+        Assert.Empty(a.Read(Row("user","<task-notification><tool-use-id>agent</tool-use-id><status>completed</status></task-notification>")).Effects);
+        Assert.Equal(ClaudeEffectKind.TurnStarted,Assert.Single(a.Read(Row("user","resume")).Effects).Kind);
     }
     public void Dispose()=>Directory.Delete(root,true);
 }

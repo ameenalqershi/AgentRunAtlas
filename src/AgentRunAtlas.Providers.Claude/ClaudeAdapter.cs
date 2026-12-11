@@ -9,7 +9,7 @@ using AgentRunAtlas.Domain;
 namespace AgentRunAtlas.Providers.Claude;
 
 public enum RowStatus { Accepted, Ignored, Duplicate, Rejected, Capacity }
-public enum ClaudeEffectKind { TurnStarted, TurnEnded, Interrupted, AuthenticationFailed, ToolStarted, ToolCompleted, ToolFailed, ToolAbandoned, SubagentStarted, SubagentDetached, SubagentEnded, TaskReported, TaskSnapshot, SubagentUnknown }
+public enum ClaudeEffectKind { TurnStarted, TurnEnded, Interrupted, AuthenticationFailed, ToolStarted, ToolCompleted, ToolFailed, ToolAbandoned, SubagentStarted, SubagentDetached, SubagentEnded, TaskReported, TaskSnapshot, SubagentUnknown, ScopeUnavailable }
 public enum ClaudeTaskStatus { Pending, InProgress, Completed, Deleted }
 public sealed record ClaudeEffect(AtlasId Id,ClaudeEffectKind Kind,DateTimeOffset? At,AtlasId? CallId=null,AtlasId? TaskId=null,ClaudeTaskStatus? TaskStatus=null);
 public sealed record ClaudeRowResult(RowStatus Status,IReadOnlyList<ClaudeEffect> Effects,string? Diagnostic=null);
@@ -17,7 +17,7 @@ public sealed record ClaudeRowResult(RowStatus Status,IReadOnlyList<ClaudeEffect
 /// <summary>One authorized transcript/session. Effects are reported metadata, not verified
 /// actions. No prompt, tool argument, output, cwd, raw identifier or task title escapes.
 /// Record-level multi-effect integration with the durable reader is a separate contract.</summary>
-public sealed class ClaudeAdapter : IDisposable
+public sealed partial class ClaudeAdapter : IDisposable
 {
     public const int MaxRowBytes=256*1024,MaxBlocks=128,MaxPending=256,MaxSeen=8192;
     private readonly SessionKey session;
@@ -28,7 +28,7 @@ public sealed class ClaudeAdapter : IDisposable
     private readonly object gate=new();
     private readonly Dictionary<AtlasId,Pending> pending=[];
     private readonly HashSet<AtlasId> seen=[],knownCalls=[],detached=[];
-    private bool disposed;
+    private bool disposed,turnActive;
     private sealed record Pending(bool Subagent,TaskTool Task,AtlasId? ProposedTask,bool PartialTodo);
     private enum TaskTool { None, Create, Update, Get, List, Todo }
     public ClaudeAdapter(SessionKey session,AtlasId source,Guid providerSession,string approvedRoot,ReadOnlySpan<byte> ownerKey)
@@ -55,7 +55,10 @@ public sealed class ClaudeAdapter : IDisposable
                 if(row.ValueKind!=JsonValueKind.Object||!UniqueProperties(row))return Result(RowStatus.Rejected,"invalid-schema");
                 if(!Guid.TryParseExact(Text(row,"sessionId"),"D",out var sid)||sid!=providerSession)
                     return Result(RowStatus.Rejected,"session-scope");
-                if(!InScope(Text(row,"cwd")))return Result(RowStatus.Ignored,"cwd-scope");
+                bool inScope=InScope(Text(row,"cwd"));
+                // Do not interpret any out-of-scope content; only invalidate a previous
+                // observation of activity when the same provider session leaves our scope.
+                if(!inScope&&!turnActive&&pending.Count==0&&detached.Count==0)return Result(RowStatus.Ignored,"cwd-scope");
                 if(Flag(row,"isSidechain")||Flag(row,"isMeta")||Flag(row,"isCompactSummary"))return Result(RowStatus.Ignored,"auxiliary-row");
                 if(!Guid.TryParseExact(Text(row,"uuid"),"D",out var rawId)||rawId==Guid.Empty)
                     return Result(RowStatus.Rejected,"missing-record-id");
@@ -73,16 +76,24 @@ public sealed class ClaudeAdapter : IDisposable
                 var next=new Dictionary<AtlasId,Pending>(pending);
                 var newCalls=new HashSet<AtlasId>();
                 var nextDetached=new HashSet<AtlasId>(detached);
+                bool active=turnActive;
                 void Emit(ClaudeEffectKind kind,AtlasId? call=null,AtlasId? task=null,ClaudeTaskStatus? status=null)
                     =>effects.Add(new(Id("effect",rowId.ToString()+"|"+effects.Count.ToString(CultureInfo.InvariantCulture)),kind,at,call,task,status));
                 void End(ClaudeEffectKind kind)
                 {
                     foreach(var call in next.Keys.OrderBy(x=>x.ToString(),StringComparer.Ordinal))Emit(ClaudeEffectKind.ToolAbandoned,call);
-                    next.Clear();Emit(kind);
+                    next.Clear();active=false;Emit(kind);
                 }
 
                 var type=Text(row,"type");var message=Property(row,"message");var content=Property(message,"content");
-                if(Text(row,"error")=="authentication_failed"||Text(row,"apiError")=="authentication_failed")
+                if(!inScope)
+                {
+                    // No timestamp from the foreign row is included in this invalidation.
+                    at=null;
+                    foreach(var call in nextDetached.OrderBy(x=>x.ToString(),StringComparer.Ordinal))Emit(ClaudeEffectKind.SubagentUnknown,call);
+                    nextDetached.Clear();End(ClaudeEffectKind.ScopeUnavailable);
+                }
+                else if(Text(row,"error")=="authentication_failed"||Text(row,"apiError")=="authentication_failed")
                     End(ClaudeEffectKind.AuthenticationFailed);
                 else if(type=="system"&&Text(row,"subtype")=="turn_duration")End(ClaudeEffectKind.TurnEnded);
                 else if(type=="assistant"||type=="user")
@@ -109,7 +120,7 @@ public sealed class ClaudeAdapter : IDisposable
                             };
                             var proposed=TaskIdText(Property(block,"input"),"taskId");
                             next.Add(call,new(sub,taskTool,ValidId(proposed)?Id("task",proposed!):null,Flag(Property(block,"input"),"merge")));
-                            Emit(ClaudeEffectKind.ToolStarted,call);
+                            active=true;Emit(ClaudeEffectKind.ToolStarted,call);
                             if(sub)Emit(ClaudeEffectKind.SubagentStarted,call);
                         }
                         if(Text(message,"stop_reason")=="end_turn")End(ClaudeEffectKind.TurnEnded);
@@ -135,7 +146,7 @@ public sealed class ClaudeAdapter : IDisposable
                                     if(nextDetached.Remove(call))Emit(ClaudeEffectKind.SubagentEnded,call);
                                 }
                             }
-                            else if(content.ValueKind is JsonValueKind.String or JsonValueKind.Array)Emit(ClaudeEffectKind.TurnStarted);
+                            else if(content.ValueKind is JsonValueKind.String or JsonValueKind.Array){active=true;Emit(ClaudeEffectKind.TurnStarted);}
                         }
                         foreach(var block in results)
                         {
@@ -180,8 +191,8 @@ public sealed class ClaudeAdapter : IDisposable
                 else return Result(RowStatus.Ignored,"unsupported-row");
                 pending.Clear();foreach(var item in next)pending.Add(item.Key,item.Value);
                 seen.Add(rowId);knownCalls.UnionWith(newCalls);
-                detached.Clear();detached.UnionWith(nextDetached);
-                return new(RowStatus.Accepted,effects.AsReadOnly());
+                detached.Clear();detached.UnionWith(nextDetached);turnActive=active;
+                return new(RowStatus.Accepted,effects.AsReadOnly(),inScope?null:"cwd-scope");
             }
             catch(Exception ex) when(ex is JsonException or InvalidOperationException or DecoderFallbackException)
             {return Result(RowStatus.Rejected,"invalid-json");}
