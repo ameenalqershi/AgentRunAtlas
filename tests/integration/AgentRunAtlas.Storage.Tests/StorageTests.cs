@@ -225,4 +225,51 @@ public sealed class StorageTests : IDisposable
         Assert.Equal(expected==0?0:1,recovered.GetSessionEventCount(childScope,childSession));
         Assert.Equal(expected==0?0:1,recovered.GetRanges(childScope,0,10).Count);
     }
+
+    [Fact]
+    public void CommittedFeedHasConsistentWatermarkAndIncludesRejections()
+    {
+        var store=new SqliteEventStore(Db);
+        store.Commit(scope,new(0),new(30),[Event(0),Event(20)],
+            [new(0,10,RangeKind.Event),new(10,20,RangeKind.InvalidJson),new(20,30,RangeKind.Event)]);
+        var first=store.ReadCommittedPage(scope,0,2);
+        Assert.Equal(new SourceCheckpoint(30),first.HighWatermark);
+        Assert.Equal(20,first.NextOffset);
+        Assert.Equal(Event(0),first.Records[0].Event);
+        Assert.Null(first.Records[1].Event);
+        var second=store.ReadCommittedPage(scope,first.NextOffset,2);
+        Assert.Equal(30,second.NextOffset);
+        Assert.Equal(Event(20),Assert.Single(second.Records).Event);
+        Assert.Empty(store.ReadCommittedPage(scope,30,2).Records);
+        Assert.Throws<InvalidDataException>(()=>store.ReadCommittedPage(scope,5,2));
+        Assert.Throws<ArgumentException>(()=>store.ReadCommittedPage(scope,31,2));
+        var other=new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation);
+        Assert.Empty(store.ReadCommittedPage(other,0,2).Records);
+        Assert.True(store.VerifySessionCounts(scope));
+    }
+
+    [Fact]
+    public void FeedDoesNotExposeUncommittedRowsAndDetectsCorruption()
+    {
+        var reader=new SqliteEventStore(Db);
+        Commit(reader,scope,0,10,[Event(0)]);
+        var writer=new SqliteEventStore(Db,null,after=>{
+            if(after) return;
+            var page=reader.ReadCommittedPage(scope,0,10);
+            Assert.Equal(10,page.HighWatermark.Offset);
+            Assert.Single(page.Records);
+        });
+        Commit(writer,scope,10,20,[Event(10)]);
+        Assert.Equal(2,reader.ReadCommittedPage(scope,0,10).Records.Count);
+        Assert.True(reader.VerifySessionCounts(scope));
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="UPDATE session_counts SET event_count=99; DELETE FROM events WHERE position=10;";
+            cmd.ExecuteNonQuery();
+        }
+        Assert.False(reader.VerifySessionCounts(scope));
+        Assert.Throws<InvalidDataException>(()=>reader.ReadCommittedPage(scope,0,10));
+    }
 }
