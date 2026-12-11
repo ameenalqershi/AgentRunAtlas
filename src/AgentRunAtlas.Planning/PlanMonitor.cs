@@ -17,13 +17,20 @@ public sealed class PlanMonitor:IDisposable
     private long revision;
     private bool disposed;
     private readonly Action? betweenReads;
-    public PlanMonitor(Guid projectId,string approvedRoot):this(projectId,approvedRoot,null){}
-    internal PlanMonitor(Guid projectId,string approvedRoot,Action? betweenReads)
+    private readonly PlanCheckpoint? checkpoint;
+    public PlanMonitor(Guid projectId,string approvedRoot):this(projectId,approvedRoot,null,null){}
+    public PlanMonitor(Guid projectId,string approvedRoot,PlanCheckpoint checkpoint):this(projectId,approvedRoot,null,checkpoint){}
+    internal PlanMonitor(Guid projectId,string approvedRoot,Action? betweenReads):this(projectId,approvedRoot,betweenReads,null){}
+    private PlanMonitor(Guid projectId,string approvedRoot,Action? betweenReads,PlanCheckpoint? checkpoint)
     {
         this.betweenReads=betweenReads;
         if(projectId==Guid.Empty)throw new ArgumentException("Project required.");
         project=projectId;
         root=Path.GetFullPath(approvedRoot);
+        this.checkpoint=checkpoint;
+        checkpoint?.VerifyScope(projectId,root);
+        var saved=checkpoint?.Load();
+        if(saved is not null){revision=saved.Revision;accepted=saved.Accepted;digest=saved.Digest;last=saved.Document;}
         pinned=new(approvedRoot);
     }
     public PlanView Refresh(DateTimeOffset now,DateTimeOffset? lastCodeActivity=null)
@@ -55,7 +62,9 @@ public sealed class PlanMonitor:IDisposable
                 // Detect a replaced inode and changed content before publication. Not an atomic
                 // snapshot against adversarial ABA writes; owner-controlled root required.
                 betweenReads?.Invoke();
-                var (again,secondIdentity)=pinned.OpenReadWithIdentity("PLAN.md");
+                // A fresh root binding catches a replacement of the approved path between reads.
+                using var currentRoot=new PinnedSourceRoot(root);
+                var (again,secondIdentity)=currentRoot.OpenReadWithIdentity("PLAN.md");
                 using(again)
                 {
                     if(identity!=secondIdentity||again.Length!=bytes.Length)return View(PlanAvailability.Invalid,new("concurrent-change",0));
@@ -66,7 +75,11 @@ public sealed class PlanMonitor:IDisposable
                 if(digest is not null&&hash.AsSpan().SequenceEqual(digest))return View(PlanAvailability.Declared,null);
                 var parsed=PlanParser.Parse(bytes);
                 if(parsed.Document is null)return View(PlanAvailability.Invalid,parsed.Error);
-                last=parsed.Document;digest=hash;accepted=now;revision=checked(revision+1);
+                var next=checked(revision+1);
+                try {checkpoint?.Save(revision,next,now,bytes);}
+                catch(Exception ex) when(ex is Microsoft.Data.Sqlite.SqliteException or InvalidDataException or UnauthorizedAccessException)
+                {return View(PlanAvailability.Invalid,new("checkpoint-write-failed",0));}
+                last=parsed.Document;digest=hash;accepted=now;revision=next;
                 return View(PlanAvailability.Declared,null);
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)

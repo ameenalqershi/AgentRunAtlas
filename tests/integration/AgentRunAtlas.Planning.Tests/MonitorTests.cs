@@ -181,6 +181,62 @@ public sealed class MonitorTests:IDisposable
         await Assert.ThrowsAsync<ArgumentNullException>(()=>loop.RunAsync(null!,TimeSpan.FromMilliseconds(100),CancellationToken.None));
     }
 
+    [Fact]
+    public void NativeHardlinkCannotReplacePlan()
+    {
+        File.WriteAllText(Plan,Valid);
+        using var monitor=new PlanMonitor(project,root);var first=monitor.Refresh(now);
+        File.Delete(Plan);
+        var outside=Path.Combine(root,"private.txt");File.WriteAllText(outside,"## Private {#private}");
+        var start=OperatingSystem.IsWindows()
+            ?new System.Diagnostics.ProcessStartInfo("cmd.exe",$"/d /c mklink /H \"{Plan}\" \"{outside}\"")
+            :new System.Diagnostics.ProcessStartInfo("ln"){ArgumentList={outside,Plan}};
+        start.UseShellExecute=false;
+        using var process=System.Diagnostics.Process.Start(start)!;
+        Assert.True(process.WaitForExit(10000));Assert.Equal(0,process.ExitCode);
+        var denied=monitor.Refresh(now.AddMinutes(1));
+        Assert.Equal(PlanAvailability.Invalid,denied.Availability);Assert.Same(first.LastValid,denied.LastValid);
+        File.Delete(Plan);
+    }
+
+    [Fact]
+    public void ReplacedInodeBetweenReadsIsRejectedEvenWithIdenticalBytes()
+    {
+        File.WriteAllText(Plan,Valid);
+        bool replace=false;
+        using var monitor=new PlanMonitor(project,root,()=>
+        {
+            if(!replace)return;
+            var next=Path.Combine(root,"next");File.WriteAllText(next,Valid);
+            File.Move(next,Plan,true);
+        });
+        var first=monitor.Refresh(now);replace=true;
+        var denied=monitor.Refresh(now.AddMinutes(1));
+        Assert.Equal("concurrent-change",denied.Error!.Code);Assert.Same(first.LastValid,denied.LastValid);
+    }
+
+    [Fact]
+    public void DirectoryLinkAtPlanPathNeverReadsTarget()
+    {
+        File.WriteAllText(Plan,Valid);
+        using var monitor=new PlanMonitor(project,root);var first=monitor.Refresh(now);
+        File.Delete(Plan);
+        var target=Directory.CreateDirectory(Path.Combine(root,"target")).FullName;
+        File.WriteAllText(Path.Combine(target,"private.txt"),"private");
+        if(OperatingSystem.IsWindows())
+        {
+            using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",$"/d /c mklink /J \"{Plan}\" \"{target}\""){UseShellExecute=false})!;
+            Assert.True(process.WaitForExit(10000));Assert.Equal(0,process.ExitCode);
+        }
+        else Directory.CreateSymbolicLink(Plan,target);
+        try
+        {
+            var rejected=monitor.Refresh(now);Assert.Equal(PlanAvailability.Invalid,rejected.Availability);
+            Assert.Same(first.LastValid,rejected.LastValid);
+        }
+        finally{Directory.Delete(Plan);}
+    }
+
     public void Dispose()
     {
         var git=Path.Combine(root,".git");
