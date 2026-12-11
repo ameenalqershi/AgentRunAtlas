@@ -63,3 +63,7 @@ The v3 preview schema adds durable latest explicit run and turn observations, ke
 ## Versioned upgrade evidence
 
 The v2-to-v3 upgrade now rebuilds work observations from validated, bounded normalized metadata, inside a single immediate SQLite transaction. It preserves events, ranges, receipts, cursors, and replay identity; corrupt legacy metadata aborts the migration and leaves the old schema and cursor intact. v1 lacks the required byte-coverage ledger and remains explicitly unsupported, without destructive fallback. The previous v2 rejection described above is superseded by this implementation. Nineteen local integration tests pass, including successful upgrade and atomic rollback on corrupted legacy data. Archive/retention lifecycle is owned by EVT-02; no automatic history deletion is enabled here.
+
+## Structural coverage reconciliation
+
+VerifyCoverage validates a snapshot of each source scope: the durable cursor equals the end of the contiguous ranges and receipts; no gaps, overlaps, invalid range kinds, orphan events or mismatched accepted/rejected range associations are permitted. It does not rewrite evidence or prove file contents or verify cryptographic history. ReadCommittedPage rejects oversized stored blobs before materializing them. Twenty-five Linux storage cases pass, including five corruption fixtures and a stored oversized blob fixture.
