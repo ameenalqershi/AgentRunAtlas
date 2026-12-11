@@ -1,0 +1,88 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace AgentRunAtlas.Security.Tests;
+
+public sealed class NativeBoundaryTests:IDisposable
+{
+    private readonly string root=Directory.CreateTempSubdirectory("ara-native-boundary-").FullName;
+    [Fact]
+    public void UnsupportedArchitectureAndVersionCannotEnterNativeOpen()
+    {
+        PinnedSourceRoot.RequireLinuxSupport(true,Architecture.X64);
+        PinnedSourceRoot.RequireLinuxSupport(true,Architecture.Arm64);
+        Assert.Throws<PlatformNotSupportedException>(()=>PinnedSourceRoot.RequireLinuxSupport(false,Architecture.X64));
+        Assert.Throws<PlatformNotSupportedException>(()=>PinnedSourceRoot.RequireLinuxSupport(true,Architecture.X86));
+        MacPinnedRoot.RequireSupport(true,Architecture.X64);
+        MacPinnedRoot.RequireSupport(true,Architecture.Arm64);
+        Assert.Throws<PlatformNotSupportedException>(()=>MacPinnedRoot.RequireSupport(false,Architecture.Arm64));
+        Assert.Throws<PlatformNotSupportedException>(()=>MacPinnedRoot.RequireSupport(true,Architecture.X86));
+    }
+
+    [Fact]
+    public void DarwinMetadataPolicyRejectsUnexpectedTypeLinkVolumeAndIdentity()
+    {
+        var file=new MacPinnedRoot.FileInfoNative(1,0x8000,1,9);
+        MacPinnedRoot.CheckRegular(file,1);
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.CheckRegular(file with {Mode=0x4000},1));
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.CheckRegular(file with {Links=2},1));
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.CheckRegular(file,2));
+        MacPinnedRoot.RequireDirectory(file with {Mode=0x4000});
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.RequireDirectory(file));
+        MacPinnedRoot.RequireSameIdentity(file,file);
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.RequireSameIdentity(file,file with {Inode=10}));
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.RequireSameIdentity(file,file with {Device=2}));
+    }
+
+    [Fact]
+    public void WindowsNativeResultPoliciesRejectInvalidHandlesAndVolumeTransitions()
+    {
+        WindowsPinnedRoot.RequireNativeOpen(0,new IntPtr(42));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireNativeOpen(-1,new IntPtr(42)));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireNativeOpen(0,IntPtr.Zero));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireNativeOpen(0,new IntPtr(-1)));
+        WindowsPinnedRoot.RequireVolume(1,1);
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireVolume(1,2));
+        WindowsPinnedRoot.RequireLeaf(1,1,1);
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireLeaf(2,1,1));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireLeaf(1,1,2));
+        WindowsPinnedRoot.RequireAttributes(0x10,true);
+        WindowsPinnedRoot.RequireAttributes(0,false);
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireAttributes(0x410,true));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireAttributes(0x10,false));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireAttributes(0,true));
+    }
+
+    [Fact]
+    [Trait("Platform","MacNative")]
+    public void DarwinInvalidDescriptorReturnsNativeError()
+    {
+        using var invalid=new SafeFileHandle(new IntPtr(-1),false);
+        Assert.Throws<UnauthorizedAccessException>(()=>MacPinnedRoot.Inspect(invalid));
+    }
+
+    [Fact]
+    [Trait("Platform","LinuxNative")]
+    public void LinuxReopenFailureAndWrongInodeCannotReturnAStream()
+    {
+        var first=Path.Combine(root,"first");var second=Path.Combine(root,"second");
+        File.WriteAllText(first,"first");File.WriteAllText(second,"second");
+        using(var denied=new PinnedSourceRoot(root,_=>-1))
+            Assert.Throws<UnauthorizedAccessException>(()=>denied.OpenRead("first"));
+        int opened=-1;
+        using(var changed=new PinnedSourceRoot(root,_=>opened=Open(second,0x80000)))
+            Assert.Throws<UnauthorizedAccessException>(()=>changed.OpenRead("first"));
+        Assert.True(opened>=0);
+        // The production catch must have closed the substituted handle.
+        Assert.Equal(-1,Fcntl(opened,1));
+        using var invalid=new SafeFileHandle(new IntPtr(-1),false);
+        Assert.Throws<UnauthorizedAccessException>(()=>PinnedSourceRoot.Identify(invalid));
+        using var normal=new PinnedSourceRoot(root);
+        using var reader=new StreamReader(normal.OpenRead("first"));
+        Assert.Equal("first",reader.ReadToEnd());
+    }
+    [DllImport("libc",EntryPoint="open",SetLastError=true)]
+    private static extern int Open([MarshalAs(UnmanagedType.LPUTF8Str)]string path,int flags);
+    [DllImport("libc",EntryPoint="fcntl",SetLastError=true)]
+    private static extern int Fcntl(int fd,int cmd);
+    public void Dispose()=>Directory.Delete(root,true);
+}

@@ -41,7 +41,7 @@ internal sealed class WindowsPinnedRoot : IDisposable
             {
                 var dir=OpenComponent(anchors[^1],part,true);
                 anchors.Add(dir);
-                if(Inspect(dir,true).VolumeSerialNumber!=volume) throw Denied();
+                RequireVolume(Inspect(dir,true).VolumeSerialNumber,volume);
             }
         }
         catch { Dispose(); throw; }
@@ -57,13 +57,13 @@ internal sealed class WindowsPinnedRoot : IDisposable
             {
                 parent=OpenComponent(parent,parts[i],true);
                 dirs.Add(parent);
-                if(Inspect(parent,true).VolumeSerialNumber!=volume) throw Denied();
+                RequireVolume(Inspect(parent,true).VolumeSerialNumber,volume);
             }
             var leaf=OpenComponent(parent,parts[^1],false);
             try
             {
                 var info=Inspect(leaf,false);
-                if(info.VolumeSerialNumber!=volume || info.NumberOfLinks!=1) throw Denied();
+                RequireLeaf(info.VolumeSerialNumber,volume,info.NumberOfLinks);
                 var index=((ulong)info.FileIndexHigh<<32)|info.FileIndexLow;
                 return (new FileStream(leaf,FileAccess.Read),new SourceFileIdentity(index,volume,0));
             }
@@ -88,7 +88,7 @@ internal sealed class WindowsPinnedRoot : IDisposable
             var share=ShareRead|ShareWrite|(directory?0:ShareDelete);
             var status=NtCreateFile(out var handle,access,ref attributes,out _,IntPtr.Zero,0,share,1,
                 Synchronous|OpenReparsePoint|(directory?DirectoryFile:NonDirectoryFile),IntPtr.Zero,0);
-            if(status<0 || handle==IntPtr.Zero || handle==new IntPtr(-1)) throw Denied();
+            RequireNativeOpen(status,handle);
             return new SafeFileHandle(handle,true);
         }
         finally { Marshal.FreeHGlobal(unicodePointer); Marshal.FreeHGlobal(stringPointer); }
@@ -96,12 +96,29 @@ internal sealed class WindowsPinnedRoot : IDisposable
 
     private static FileInformation Inspect(SafeFileHandle handle,bool directory)
     {
-        if(GetFileType(handle)!=1 || !GetFileInformationByHandle(handle,out var info) ||
-            (info.FileAttributes&ReparseAttribute)!=0 || ((info.FileAttributes&DirectoryAttribute)!=0)!=directory)
-            throw Denied();
+        if(GetFileType(handle)!=1)throw Denied();
+        if(!GetFileInformationByHandle(handle,out var info))throw Denied();
+        RequireAttributes(info.FileAttributes,directory);
         return info;
     }
 
+    internal static void RequireVolume(uint actual,uint expected)
+    {
+        if(actual!=expected)throw Denied();
+    }
+    internal static void RequireLeaf(uint actual,uint expected,uint links)
+    {
+        RequireVolume(actual,expected);
+        if(links!=1)throw Denied();
+    }
+    internal static void RequireNativeOpen(int status,IntPtr handle)
+    {
+        if(status<0 || handle==IntPtr.Zero || handle==new IntPtr(-1))throw Denied();
+    }
+    internal static void RequireAttributes(uint attributes,bool directory)
+    {
+        if((attributes&ReparseAttribute)!=0 || ((attributes&DirectoryAttribute)!=0)!=directory)throw Denied();
+    }
     private static UnauthorizedAccessException Denied()=>new("Native source open rejected.");
     public void Dispose()
     {

@@ -19,14 +19,12 @@ internal sealed class MacPinnedRoot : IDisposable
 
     public MacPinnedRoot(string path)
     {
-        if(!OperatingSystem.IsMacOSVersionAtLeast(15,4) ||
-           RuntimeInformation.ProcessArchitecture is not (Architecture.Arm64 or Architecture.X64))
-            throw new PlatformNotSupportedException("Darwin kernel confinement requires macOS 15.4 or newer.");
+        RequireSupport(OperatingSystem.IsMacOSVersionAtLeast(15,4),RuntimeInformation.ProcessArchitecture);
         root=Open(AtCwd,path,DirectoryOnly|NoFollowAny|Cloexec);
         try
         {
             var info=Inspect(root);
-            if((info.Mode&TypeMask)!=DirectoryType) throw Denied();
+            RequireDirectory(info);
             device=info.Device;
         }
         catch { root.Dispose(); throw; }
@@ -38,19 +36,33 @@ internal sealed class MacPinnedRoot : IDisposable
         // Metadata lookup is not an authorization; confinement applies to the actual open.
         // The trusted root excludes device creation by privileged local actors.
         var before=StatAt(dir,relative);
-        CheckRegular(before);
+        CheckRegular(before,device);
         var leaf=Open(dir,relative,NoFollowAny|Beneath|Unique|Nonblock|NoCtty|Cloexec);
         try
         {
             var after=Inspect(leaf);
-            CheckRegular(after);
-            if(before.Inode!=after.Inode || before.Device!=after.Device) throw Denied();
+            CheckRegular(after,device);
+            RequireSameIdentity(before,after);
             return (new FileStream(leaf,FileAccess.Read),new(after.Inode,after.Device,0));
         }
         catch { leaf.Dispose(); throw; }
     }
 
-    private void CheckRegular(FileInfoNative info)
+    internal static void RequireSupport(bool supportedVersion,Architecture architecture)
+    {
+        if(!supportedVersion || architecture is not (Architecture.Arm64 or Architecture.X64))
+            throw new PlatformNotSupportedException("Darwin kernel confinement requires macOS 15.4 or newer.");
+    }
+    internal static void RequireDirectory(FileInfoNative info)
+    {
+        if((info.Mode&TypeMask)!=DirectoryType)throw Denied();
+    }
+    internal static void RequireSameIdentity(FileInfoNative before,FileInfoNative after)
+    {
+        if(before.Inode!=after.Inode || before.Device!=after.Device)throw Denied();
+    }
+
+    internal static void CheckRegular(FileInfoNative info,uint device)
     {
         if((info.Mode&TypeMask)!=Regular || info.Links!=1 || info.Device!=device) throw Denied();
     }
@@ -71,7 +83,7 @@ internal sealed class MacPinnedRoot : IDisposable
         return Parse(bytes);
     }
 
-    private static FileInfoNative Inspect(SafeFileHandle handle)
+    internal static FileInfoNative Inspect(SafeFileHandle handle)
     {
         var bytes=new byte[256];
         var fd=handle.DangerousGetHandle().ToInt32();
@@ -83,7 +95,7 @@ internal sealed class MacPinnedRoot : IDisposable
     // Darwin 64-bit inode stat ABI, first four fields, identical on x64 and arm64.
     private static FileInfoNative Parse(byte[] data) => new(BitConverter.ToUInt32(data,0),
         BitConverter.ToUInt16(data,4),BitConverter.ToUInt16(data,6),BitConverter.ToUInt64(data,8));
-    private readonly record struct FileInfoNative(uint Device,ushort Mode,ushort Links,ulong Inode);
+    internal readonly record struct FileInfoNative(uint Device,ushort Mode,ushort Links,ulong Inode);
     private static UnauthorizedAccessException Denied()=>new("Darwin source open rejected.");
     public void Dispose()=>root.Dispose();
 
