@@ -25,7 +25,7 @@ internal static class ProcessFixture
         }
         if(mode.StartsWith("protocol-",StringComparison.Ordinal))
         {
-            const string sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            string sha=mode=="protocol-sha256"?new string('a',64):new string('a',40);
             string root=Directory.GetCurrentDirectory();
             string Next(string counter)
             {
@@ -62,7 +62,11 @@ internal static class ProcessFixture
             }
             else if(args.Contains("worktree"))
             {
-                if(mode=="protocol-duplicatetree") {string tree="worktree "+root+"\0HEAD "+sha+"\0branch refs/heads/trunk\0\0";Console.Write(tree+tree);}
+                if(mode=="protocol-manytrees")
+                {
+                    for(int i=0;i<1025;i++)Console.Write("worktree "+Path.Combine(root,"external-"+i)+"\0HEAD "+sha+"\0detached\0\0");
+                }
+                else if(mode=="protocol-duplicatetree") {string tree="worktree "+root+"\0HEAD "+sha+"\0branch refs/heads/trunk\0\0";Console.Write(tree+tree);}
                 else if(mode=="protocol-longtree") Console.Write("worktree "+root+new string('x',4097)+"\0HEAD "+sha+"\0\0");
                 else if(mode=="protocol-baretree") Console.Write("worktree "+root+"\0HEAD "+sha+"\0bare\0branch refs/heads/trunk\0\0");
                 else if(mode=="protocol-detachedbranch") Console.Write("worktree "+root+"\0HEAD "+sha+"\0detached\0branch refs/heads/trunk\0\0");

@@ -23,8 +23,34 @@ jobs:
       - run: dotnet restore tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj --locked-mode
       - run: dotnet build tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-restore
       - if: runner.os == 'Linux'
-        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction&Platform!=MacNative"
+        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction&Platform!=MacNative" --collect "XPlat Code Coverage" --results-directory coverage -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura
       - if: runner.os == 'macOS'
-        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction&Platform!=LinuxNative"
+        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=WindowsJunction&Platform!=LinuxNative" --collect "XPlat Code Coverage" --results-directory coverage -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura
       - if: runner.os == 'Windows'
-        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=UnixSymlinks&Platform!=LinuxNative&Platform!=MacNative"
+        run: dotnet test tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj -c Release --no-build --no-restore --filter "Platform!=UnixSymlinks&Platform!=LinuxNative&Platform!=MacNative" --collect "XPlat Code Coverage" --results-directory coverage -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura
+      - name: Report exact module coverage
+        shell: pwsh
+        run: |
+          $file = @(Get-ChildItem coverage -Recurse -Filter coverage.cobertura.xml)
+          if ($file.Count -ne 1) { throw "Expected one coverage report" }
+          [xml]$report = Get-Content $file[0].FullName -Raw
+          $module = @($report.coverage.packages.package | Where-Object { $_.name -eq 'AgentRunAtlas.Security' })
+          if ($module.Count -ne 1) { throw "Required module coverage missing" }
+          Write-Host ("Module coverage: lines {0}; branches {1}" -f $module[0].'line-rate', $module[0].'branch-rate')
+          foreach ($type in @($module[0].classes.class)) {
+            foreach ($entry in @($type.lines.line)) {
+              if ([int]$entry.hits -eq 0) { Write-Host ("UNCOVERED LINE: {0}:{1}" -f $type.name, $entry.number) }
+              if ($entry.branch -eq 'true' -and $entry.'condition-coverage' -notmatch '^100%') {
+                Write-Host ("UNCOVERED BRANCH: {0}:{1} {2}" -f $type.name, $entry.number, $entry.'condition-coverage')
+              }
+            }
+          }
+          if ($module[0].'line-rate' -ne '1' -or $module[0].'branch-rate' -ne '1') {
+            Write-Warning "Completion not established by this platform report; native OS paths require combined exact-revision evidence."
+          }
+      - name: Retain raw coverage evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: module-coverage-${{ runner.os }}
+          path: coverage/**/coverage.*
+          if-no-files-found: error
