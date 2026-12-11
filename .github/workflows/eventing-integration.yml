@@ -2,7 +2,7 @@ name: Eventing reader integration
 on:
   pull_request:
   push:
-    branches: [integration/EVT-01-reader-contract]
+    branches: [integration/EVT-01-reader-contract, integration/MON-02-durable-recovery]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,4 +21,12 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet restore tests/integration/AgentRunAtlas.Eventing.Tests/AgentRunAtlas.Eventing.Tests.csproj --locked-mode
-      - run: dotnet test tests/integration/AgentRunAtlas.Eventing.Tests/AgentRunAtlas.Eventing.Tests.csproj -c Release --no-restore
+      - run: dotnet test tests/integration/AgentRunAtlas.Eventing.Tests/AgentRunAtlas.Eventing.Tests.csproj -c Release --no-restore --logger "trx;LogFileName=eventing.trx"
+      - name: Preserve functional recovery evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: eventing-results-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: tests/integration/AgentRunAtlas.Eventing.Tests/TestResults/*.trx
+          if-no-files-found: error
+          retention-days: 14
