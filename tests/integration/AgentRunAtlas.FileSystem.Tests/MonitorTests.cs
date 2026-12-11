@@ -222,24 +222,24 @@ public sealed class MonitorTests : IDisposable
         var moved=Path.Combine(root,"moved");
         using var monitor=new ProjectFileMonitor(watched);
         Assert.True(monitor.Refresh().Complete);
-        if(OperatingSystem.IsWindows())
+        // Windows sharing semantics can prevent rename, or allow it when the
+        // handle has only attribute access. Either outcome must preserve identity.
+        var error=Record.Exception(()=>Directory.Move(watched,moved));
+        if(error is not null)
         {
-            var error=Record.Exception(()=>Directory.Move(watched,moved));
+            Assert.True(OperatingSystem.IsWindows());
             Assert.True(error is IOException or UnauthorizedAccessException);
             Assert.True(monitor.Refresh().Complete);
+            return;
         }
-        else
-        {
-            Directory.Move(watched,moved);
-            Directory.CreateDirectory(watched);
-            File.WriteAllText(Path.Combine(watched,"wrong"),"outside original identity");
-            var failure=monitor.Refresh();
-            Assert.False(failure.Complete);
-            Assert.Empty(failure.Activities);
-            Directory.Delete(watched,true);
-            Directory.Move(moved,watched);
-            Assert.True(monitor.Refresh().Complete);
-        }
+        Directory.CreateDirectory(watched);
+        File.WriteAllText(Path.Combine(watched,"wrong"),"outside original identity");
+        var failure=monitor.Refresh();
+        Assert.False(failure.Complete);
+        Assert.Empty(failure.Activities);
+        Directory.Delete(watched,true);
+        Directory.Move(moved,watched);
+        Assert.True(monitor.Refresh().Complete);
     }
 
     public void Dispose()=>Directory.Delete(root,true);
