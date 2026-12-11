@@ -6,7 +6,7 @@ internal sealed record ProjectSnapshot(Dictionary<string,FileStamp> Files,HashSe
 /// <summary>Bounded metadata-only scanner. A failed or truncated scan is never a complete snapshot.
 /// Portable enumeration cannot prove containment against concurrent hostile rename/mount mutation;
 /// the root and directory topology must be owner-controlled.</summary>
-internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirectoryIdentity? native,PlatformRootIdentity? platformRoot)
+internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirectoryIdentity? native,PlatformRootIdentity? platformRoot,Action<string>? beforeIdentityRecheck=null)
 {
     internal static void CheckDirectory(string path)
     {
@@ -73,6 +73,7 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirect
                     files.Add(relative,new(info.Length,info.LastWriteTimeUtc.Ticks,info.CreationTimeUtc.Ticks));
                 }
             }
+            beforeIdentityRecheck?.Invoke(item.Relative);
             directoryGuard?.Verify(item.Full);
             if(pinned is not null)
             {

@@ -52,4 +52,20 @@ public sealed class NativePolicyTests
         BitConverter.GetBytes((ushort)0x4000).CopyTo(data,4);
         Assert.Equal("darwin-root:0:0",PlatformRootIdentity.ParseDarwin(0,data));
     }
+    [Fact]
+    [Trait("Platform","PortableNative")]
+    public void NativeRootOpenRejectsMissingDirectoryAndRegularFile()
+    {
+        var temp=Directory.CreateTempSubdirectory("ara-root-native-").FullName;
+        var root=OperatingSystem.IsMacOS()&&temp.StartsWith("/var/",StringComparison.Ordinal)?"/private"+temp:temp;
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(()=>new PlatformRootIdentity(Path.Combine(root,"missing")));
+            var file=Path.Combine(root,"regular");File.WriteAllText(file,"fixture");
+            Assert.Throws<UnauthorizedAccessException>(()=>new PlatformRootIdentity(file));
+            using var identity=new PlatformRootIdentity(root);
+            identity.Verify(root);
+        }
+        finally{Directory.Delete(temp,true);}
+    }
 }

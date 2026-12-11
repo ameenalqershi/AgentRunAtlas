@@ -307,6 +307,74 @@ public sealed class RequalificationTests:IDisposable
         using var invalid=new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(-1),false);
         Assert.Throws<UnauthorizedAccessException>(()=>LinuxDirectoryIdentity.Identify(invalid));
     }
+    [Fact]
+    public void LiveCommitObserverSeesBothBoundaries()
+    {
+        var observed=new List<bool>();
+        using var journal=new FileActivityJournal(Db,project,new byte[32],null,observed.Add);
+        using var monitor=new ProjectFileMonitor(Source);
+        Assert.Equal(1,monitor.RefreshDurable(journal,generation).Revision);
+        Assert.Equal(new[]{false,true},observed);
+        Assert.Single(journal.ReadRevisions(generation));
+    }
+
+    [Fact]
+    [Trait("Platform","LinuxNative")]
+    public void ActualChildReplacementBetweenEnumerationAndRecheckRejectsSnapshot()
+    {
+        var path=Source;
+        var child=Directory.CreateDirectory(Path.Combine(path,"child")).FullName;
+        File.WriteAllText(Path.Combine(child,"old"),"old");
+        var moved=Path.Combine(Root,"moved");
+        using var identity=new LinuxDirectoryIdentity(path);
+        bool replaced=false;
+        var scanner=new MetadataScanner(path,new(),identity,null,relative=>
+        {
+            if(relative!="child"||replaced)return;
+            Directory.Move(child,moved);
+            Directory.CreateDirectory(child);
+            File.WriteAllText(Path.Combine(child,"new"),"new");
+            replaced=true;
+        });
+        Assert.Throws<UnauthorizedAccessException>(()=>scanner.Capture());
+        Assert.True(replaced);
+        var recovered=scanner.Capture();
+        Assert.Single(recovered.Files);
+        Assert.True(recovered.Files.ContainsKey("child/new"));
+    }
+
+    [Fact]
+    public async Task StableSnapshotDoesNotPollContinuously()
+    {
+        using var monitor=new ProjectFileMonitor(Source);
+        var loop=new MonitorLoop(monitor);
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        int calls=0;
+        var first=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var task=loop.RunAsync((_,_)=>{Interlocked.Increment(ref calls);first.TrySetResult();return ValueTask.FromResult(true);},
+            TimeSpan.FromMilliseconds(20),TimeSpan.FromSeconds(5),stop.Token);
+        try
+        {
+            await first.Task.WaitAsync(stop.Token);
+            await Task.Delay(150,stop.Token);
+            Assert.Equal(1,Volatile.Read(ref calls));
+        }
+        finally{stop.Cancel();await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>task);}
+    }
+
+    [Fact]
+    public void DurableBaselineRejectsMoreThanMaximumStoredRows()
+    {
+        using var journal=Journal();
+        using var monitor=new ProjectFileMonitor(Source);
+        Assert.Equal(1,monitor.RefreshDurable(journal,generation).Revision);
+        // Real oversized historical DB, without creating 200001 physical source files.
+        Execute("WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<200001) "+
+            "INSERT INTO fs_baseline_rows SELECT project,generation,printf('%064x',n),'fixture' FROM fs_baselines CROSS JOIN seq");
+        Assert.Throws<InvalidDataException>(()=>monitor.RefreshDurable(journal,generation));
+        Assert.Single(journal.ReadRevisions(generation));
+    }
+
     private void Execute(string sql)
     {
         using var db=new SqliteConnection($"Data Source={Db};Pooling=False");db.Open();
