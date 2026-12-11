@@ -11,11 +11,11 @@ public sealed class ScopedGrant
     private readonly byte[] digest;
     private readonly string project;
     private readonly LocalCapability capability;
-    private readonly DateTimeOffset expires;
+    private readonly DateTimeOffset issued, expires;
     private int revoked;
 
-    private ScopedGrant(byte[] digest, string project, LocalCapability capability, DateTimeOffset expires)
-        => (this.digest, this.project, this.capability, this.expires) = (digest, project, capability, expires);
+    private ScopedGrant(byte[] digest, string project, LocalCapability capability, DateTimeOffset issued, DateTimeOffset expires)
+        => (this.digest, this.project, this.capability, this.issued, this.expires) = (digest, project, capability, issued, expires);
 
     public static (ScopedGrant Grant, string Token) Issue(string project, LocalCapability capability,
         DateTimeOffset now, TimeSpan lifetime)
@@ -28,7 +28,7 @@ public sealed class ScopedGrant
         var secret = RandomNumberGenerator.GetBytes(32);
         try
         {
-            return (new ScopedGrant(SHA256.HashData(secret), project, capability, now.Add(lifetime)),
+            return (new ScopedGrant(SHA256.HashData(secret), project, capability, now, now.Add(lifetime)),
                 Convert.ToHexString(secret));
         }
         finally { CryptographicOperations.ZeroMemory(secret); }
@@ -38,7 +38,7 @@ public sealed class ScopedGrant
 
     public bool Allows(string? token, string? requestedProject, LocalCapability requestedCapability, DateTimeOffset now)
     {
-        if (Volatile.Read(ref revoked) != 0 || now >= expires ||
+        if (Volatile.Read(ref revoked) != 0 || now < issued || now >= expires ||
             !string.Equals(project, requestedProject, StringComparison.Ordinal) ||
             capability != requestedCapability || token is null || token.Length != 64)
             return false;
