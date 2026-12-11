@@ -187,6 +187,21 @@ public sealed class DiscoveryTests : IDisposable
         finally { Directory.Delete(link); }
     }
 
+    [Fact]
+    public async Task UnicodeAndStagedRenameAreCountedWithoutExposingNamesOrWritingIndex()
+    {
+        Commit();
+        const string name="\u0645\u0644\u0641-\u65e5\u672c.txt";
+        Run("mv","tracked.txt",name);
+        File.WriteAllText(Path.Combine(root,"new-"+name),"untracked");
+        var before=GitFiles();
+        var observation=await Observe();
+        // With --no-renames, a rename contributes deletion and addition.
+        Assert.Equal(3,observation.ChangedEntries);
+        Assert.DoesNotContain(name,System.Text.Json.JsonSerializer.Serialize(observation));
+        AssertNoWrites(before);
+    }
+
     public void Dispose()
     {
         CryptographicOperations.ZeroMemory(key);
