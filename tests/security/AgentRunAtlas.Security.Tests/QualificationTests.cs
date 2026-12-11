@@ -117,6 +117,25 @@ public sealed class QualificationTests:IDisposable
         {Assert.Equal(opened.Identity,new SourceFileIdentity(opened.Identity.Inode,opened.Identity.DeviceMajor,opened.Identity.DeviceMinor));}
         pinned.Dispose();pinned.Dispose();Assert.Throws<ObjectDisposedException>(()=>pinned.OpenRead("log"));
     }
+    [Fact]
+    public async Task HostCannotDispatchBeforePolicyPublicationOrBindUnexpectedAddress()
+    {
+        var (grant,token)=Grant();var endpoint=Endpoint(grant);
+        var request=Request(token);request.Request.Path="/ingest";
+        await LocalIngressHost.DispatchAsync(request,null);
+        Assert.Equal(503,request.Response.StatusCode);Assert.False(endpoint.TryRead(out _));
+        request=Request(token);request.Request.Path="/unknown";
+        await LocalIngressHost.DispatchAsync(request,endpoint);
+        Assert.Equal(404,request.Response.StatusCode);Assert.False(endpoint.TryRead(out _));
+        request=Request(token);request.Request.Path="/ingest";
+        await LocalIngressHost.DispatchAsync(request,endpoint);
+        Assert.Equal(202,request.Response.StatusCode);Assert.True(endpoint.TryRead(out _));
+        LocalIngressHost.ValidateListener(new Uri("http://127.0.0.1:4321"));
+        Assert.Throws<InvalidOperationException>(()=>LocalIngressHost.ValidateListener(new Uri("https://127.0.0.1:4321")));
+        Assert.Throws<InvalidOperationException>(()=>LocalIngressHost.ValidateListener(new Uri("http://0.0.0.0:4321")));
+        Assert.Throws<InvalidOperationException>(()=>LocalIngressHost.ValidateListener(new Uri("http://127.0.0.1:0")));
+    }
+
     private sealed class DeferredBody(byte[] bytes):MemoryStream(bytes)
     {
         public TaskCompletionSource Entered {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
