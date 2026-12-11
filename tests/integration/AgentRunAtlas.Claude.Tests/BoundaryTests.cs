@@ -151,5 +151,70 @@ public sealed class BoundaryTests:IDisposable
         Assert.Equal(ClaudeEffectKind.TaskSnapshot,todo.Effects[1].Kind);
         Assert.Equal(ClaudeTaskStatus.Pending,todo.Effects[2].TaskStatus);
     }
+
+    [Fact]
+    public void MissingTaskIdentityOrUnknownStatusDoesNotCreateReport()
+    {
+        using var a=Adapter();
+        object[] invalid=[new{task=new{status="completed"}},new{task=new{id="one",status="unrecognized"}}];
+        for(int i=0;i<invalid.Length;i++)
+        {
+            string id="get-"+i;
+            a.Read(Row("assistant",new[]{Call(id,"TaskGet")}));
+            Assert.Single(a.Read(Row("user",new[]{Finish(id)},invalid[i])).Effects);
+        }
+    }
+
+    [Fact]
+    public void MissingNestedAndInvalidNotificationFieldsDoNotEndWork()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("agent","Agent")}));
+        a.Read(Row("user",new[]{Finish("agent")},new{status="async_launched"}));
+        string[] invalid=[
+            "<status>completed</status>",
+            "<tool-use-id>agent</tool-use-id>",
+            "<tool-use-id><x>agent</x></tool-use-id><status>completed</status>",
+            "<tool-use-id>agent</tool-use-id><status><x>completed</x></status>",
+            "<tool-use-id>agent</tool-use-id><status>running</status>",
+            "<tool-use-id></tool-use-id><status>completed</status>",
+            "<tool-use-id>agent</tool-use-id><tool-use-id>other</tool-use-id><status>completed</status>"
+        ];
+        foreach(var fields in invalid)
+            Assert.Empty(a.Read(Row("user","<task-notification>"+fields+"</task-notification>")).Effects);
+        Assert.Equal(ClaudeEffectKind.SubagentEnded,Assert.Single(a.Read(Row("user",
+            "<task-notification><tool-use-id>agent</tool-use-id><status>completed</status></task-notification>")).Effects).Kind);
+    }
+
+    [Fact]
+    public void NestedArrayDuplicatePropertyIsRejected()
+    {
+        using var a=Adapter();
+        Assert.Equal("invalid-schema",a.Read(Encoding.UTF8.GetBytes("{\"ignored\":[{\"x\":1,\"x\":2}]}")).Diagnostic);
+    }
+
+    [Fact]
+    public void SiblingParentAndCaseMismatchedPathsAreNotInAuthorizedScope()
+    {
+        using var a=Adapter();
+        var parent=Directory.GetParent(root)!.FullName;
+        Assert.Equal("cwd-scope",a.Read(Row("user","text",cwd:parent)).Diagnostic);
+        Assert.Equal("cwd-scope",a.Read(Row("user","text",cwd:root+"-sibling")).Diagnostic);
+        var differentCase=Path.Combine(parent,Path.GetFileName(root).ToUpperInvariant());
+        Assert.Equal("cwd-scope",a.Read(Row("user","text",cwd:differentCase)).Diagnostic);
+        Assert.Equal(RowStatus.Accepted,a.Read(Row("user","text",cwd:Path.Combine(root,"child",".."))).Status);
+    }
+
+    [Fact]
+    public void NamespacedNotificationCannotBeMistakenForTerminalProviderMarker()
+    {
+        using var a=Adapter();
+        a.Read(Row("assistant",new[]{Call("agent","Agent")}));
+        a.Read(Row("user",new[]{Finish("agent")},new{status="async_launched"}));
+        Assert.Empty(a.Read(Row("user","<task-notification xmlns=\"urn:fixture\"><tool-use-id>agent</tool-use-id><status>completed</status></task-notification>")).Effects);
+        Assert.Equal(ClaudeEffectKind.SubagentEnded,Assert.Single(a.Read(Row("user",
+            "<task-notification><tool-use-id>agent</tool-use-id><status>completed</status></task-notification>")).Effects).Kind);
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }
