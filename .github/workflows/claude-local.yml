@@ -34,3 +34,22 @@ jobs:
           $branch = [double]::Parse($module[0].'branch-rate', [Globalization.CultureInfo]::InvariantCulture)
           Write-Host ("Claude adapter coverage: lines {0:P2}; branches {1:P2}" -f $line, $branch)
           if ($line -lt 0.95 -or $branch -lt 0.80) { throw "Claude adapter coverage regression" }
+          # Passing the regression floor is not the owner's completion gate.
+          $missing = 0
+          foreach ($type in @($module[0].classes.class)) {
+            foreach ($entry in @($type.lines.line)) {
+              if ([int]$entry.hits -eq 0) {
+                $missing++
+                Write-Host ("UNCOVERED LINE: {0}:{1}" -f $type.name, $entry.number)
+              }
+              if ($entry.branch -eq 'true' -and $entry.'condition-coverage' -notmatch '^100%') {
+                $missing++
+                Write-Host ("UNCOVERED BRANCH: {0}:{1} {2}" -f $type.name, $entry.number, $entry.'condition-coverage')
+              }
+            }
+          }
+          if ($missing -ne 0 -or $line -lt 1 -or $branch -lt 1) {
+            Write-Warning "Owner completion gate: BLOCKED (requires full measured line and branch coverage and all acceptance tests). Regression checks alone do not close this task."
+          } else {
+            Write-Host "Owner coverage gate: PASS; functional acceptance and independent review are still required."
+          }
