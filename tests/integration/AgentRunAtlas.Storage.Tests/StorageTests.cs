@@ -498,4 +498,45 @@ public sealed class StorageTests : IDisposable
         using var db=new SqliteConnection($"Data Source={Db};Pooling=False");db.Open();
         using var cmd=db.CreateCommand();cmd.CommandText=sql;cmd.ExecuteNonQuery();
     }
+    [Fact]
+    public void RejectsNullEventAndUnknownSchema()
+    {
+        var store=new SqliteEventStore(Db);
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[null!],[new(0,10,RangeKind.Event)]));
+        Assert.Equal(0,store.GetCursor(scope));
+        ExecuteQualificationSql("PRAGMA user_version=999");
+        Assert.Throws<InvalidOperationException>(()=>new SqliteEventStore(Db));
+    }
+    [Fact]
+    public void ExistingDatabaseCannotBeOpenedBelowItsAllocatedPageCount()
+    {
+        var store=new SqliteEventStore(Db);
+        ExecuteQualificationSql("CREATE TABLE fixture_padding(data BLOB); INSERT INTO fixture_padding VALUES(zeroblob(1048576));");
+        Assert.Throws<InvalidOperationException>(()=>new SqliteEventStore(Db,16));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
+    [Fact]
+    public void ReplayRejectsExtraRangesAndEventOnRejectedRange()
+    {
+        var store=new SqliteEventStore(Db);
+        SourceRange[] ranges=[new(0,10,RangeKind.Event),new(10,20,RangeKind.InvalidJson)];
+        store.Commit(scope,new(0),new(20),[Event(0)],ranges);
+        ExecuteQualificationSql("INSERT INTO ranges SELECT scope,15,20,3 FROM cursors");
+        Assert.Throws<InvalidDataException>(()=>store.Commit(scope,new(0),new(20),[Event(0)],ranges));
+        ExecuteQualificationSql("DELETE FROM ranges WHERE start=15; INSERT INTO events SELECT 'extra',scope,session_id,10,payload FROM events WHERE position=0");
+        Assert.Throws<InvalidDataException>(()=>store.Commit(scope,new(0),new(20),[Event(0)],ranges));
+    }
+    [Fact]
+    public void ReplayRejectsValidButAlteredNormalizedPayload()
+    {
+        var store=new SqliteEventStore(Db);
+        var original=Event(0);Commit(store,scope,0,10,[original]);
+        var altered=AgentRunAtlas.Contracts.EventJson.Serialize(AgentRunAtlas.Application.EventNormalizer.ToContract(Event(0,EventKind.SessionIdle)));
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();using var cmd=db.CreateCommand();cmd.CommandText="UPDATE events SET payload=$p";
+            cmd.Parameters.AddWithValue("$p",altered);cmd.ExecuteNonQuery();
+        }
+        Assert.Throws<InvalidDataException>(()=>Commit(store,scope,0,10,[original]));
+    }
 }
