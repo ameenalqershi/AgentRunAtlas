@@ -159,6 +159,14 @@
           "AgentRunAtlas.Domain": "[1.0.0, )"
         }
       },
+      "agentrunatlas.security": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Application": "[1.0.0, )",
+          "AgentRunAtlas.Contracts": "[1.0.0, )",
+          "AgentRunAtlas.Domain": "[1.0.0, )"
+        }
+      },
       "agentrunatlas.storage": {
         "type": "Project",
         "dependencies": {

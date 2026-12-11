@@ -4,6 +4,7 @@ using AgentRunAtlas.Contracts;
 using AgentRunAtlas.Domain;
 using AgentRunAtlas.Runtime.LogReading;
 using AgentRunAtlas.Storage;
+using AgentRunAtlas.Security;
 
 namespace AgentRunAtlas.Eventing.Tests;
 
@@ -119,5 +120,32 @@ public sealed class ReaderIntegrationTests : IDisposable
             .ReadAndCommitAsync(stream,scope.Generation,new(scope.Generation),new NormalizedLogCommitter(store,scope),cancellation.Token));
         Assert.Equal(0,store.GetCursor(scope));
         Assert.Empty(store.GetRanges(scope,0,10));
+    }
+
+    [Fact]
+    public async Task NativeFileThroughReaderAndStoreNeverPersistsRawSecrets()
+    {
+        const string marker="SYNTHETIC-PRIVATE-MARKER-ONLY-FOR-TEST";
+        var canonical=OperatingSystem.IsMacOS() && root.StartsWith("/var/",StringComparison.Ordinal)?"/private"+root:root;
+        var sourceRoot=Path.Combine(canonical,"source");
+        Directory.CreateDirectory(sourceRoot);
+        var json=Encoding.UTF8.GetString(Record(0));
+        var line=json[..^1]+",\"rawPrompt\":\""+marker+"\"}\n";
+        File.WriteAllText(Path.Combine(sourceRoot,"normalized.jsonl"),line,new UTF8Encoding(false));
+        using(var pinned=new PinnedSourceRoot(sourceRoot))
+        using(var stream=pinned.OpenRead("normalized.jsonl"))
+        {
+            var store=Store();
+            var reader=new IncrementalJsonlReader();
+            var cursor=await reader.ReadAndCommitAsync(stream,scope.Generation,new(scope.Generation),new NormalizedLogCommitter(store,scope));
+            Assert.Equal(Encoding.UTF8.GetByteCount(line),cursor.Offset);
+            Assert.True(store.VerifyCoverage(scope));
+            var entry=Assert.Single(store.ReadCommittedPage(scope,0,10).Records);
+            Assert.NotNull(entry.Event);
+            Assert.DoesNotContain(marker,Encoding.UTF8.GetString(EventJson.Serialize(EventNormalizer.ToContract(entry.Event!))));
+        }
+        foreach(var path in Directory.EnumerateFiles(root,"db.sqlite*"))
+            Assert.DoesNotContain(marker,Encoding.UTF8.GetString(File.ReadAllBytes(path)));
+        Assert.Equal(1,Store().GetSessionEventCount(scope,session));
     }
 }
