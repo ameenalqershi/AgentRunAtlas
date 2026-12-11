@@ -28,7 +28,7 @@ public sealed class MetadataEndpointTests
 
     private (LocalMetadataEndpoint Endpoint,string Token) Create()
     {
-        var (grant,token) = ScopedGrant.Issue(project.ToString(),LocalCapability.IngestMetadata,now,TimeSpan.FromMinutes(5));
+        var (grant,token) = SourceAccessGrant.Issue(device,project,AgentProvider.CodexCli,source,now,TimeSpan.FromMinutes(5));
         return (new(4321,grant,device,project,AgentProvider.CodexCli,source,1),token);
     }
 
@@ -94,8 +94,8 @@ public sealed class MetadataEndpointTests
     [Fact]
     public void GrantCannotBeUsedBeforeIssuance()
     {
-        var (grant,token)=ScopedGrant.Issue(project.ToString(),LocalCapability.IngestMetadata,now,TimeSpan.FromMinutes(5));
-        Assert.False(grant.Allows(token,project.ToString(),LocalCapability.IngestMetadata,now.AddTicks(-1)));
+        var (grant,token)=SourceAccessGrant.Issue(device,project,AgentProvider.CodexCli,source,now,TimeSpan.FromMinutes(5));
+        Assert.False(grant.Allows(token,device,project,AgentProvider.CodexCli,source,now.AddTicks(-1)));
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class MetadataEndpointTests
         app.Run(c=>endpoint!.HandleAsync(c));
         await app.StartAsync();
         var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        var (grant,token)=ScopedGrant.Issue(project.ToString(),LocalCapability.IngestMetadata,now,TimeSpan.FromMinutes(5));
+        var (grant,token)=SourceAccessGrant.Issue(device,project,AgentProvider.CodexCli,source,now,TimeSpan.FromMinutes(5));
         endpoint=new LocalMetadataEndpoint(new Uri(address).Port,grant,device,project,AgentProvider.CodexCli,source,1);
         using var client=new HttpClient { BaseAddress=new Uri(address) };
         using var denied=new HttpRequestMessage(HttpMethod.Post,"/");
@@ -134,5 +134,20 @@ public sealed class MetadataEndpointTests
         using var unauthorized=await client.SendAsync(revoked);
         Assert.Equal(HttpStatusCode.Unauthorized,unauthorized.StatusCode);
         await app.StopAsync();
+    }
+    [Fact]
+    public async Task GrantCannotBeReusedForAnotherSourceInSameProject()
+    {
+        var (grant,token)=SourceAccessGrant.Issue(device,project,AgentProvider.CodexCli,source,now,TimeSpan.FromMinutes(5));
+        var another=new AtlasId(Guid.NewGuid());
+        Assert.False(grant.Allows(token,device,project,AgentProvider.CodexCli,another,now));
+        Assert.False(grant.Allows(token,another,project,AgentProvider.CodexCli,source,now));
+        Assert.False(grant.Allows(token,device,project,AgentProvider.ClaudeCode,source,now));
+        Assert.False(grant.Allows(token,device,another,AgentProvider.CodexCli,source,now));
+        var endpoint=new LocalMetadataEndpoint(4321,grant,device,project,AgentProvider.CodexCli,another,1);
+        var request=Request(token,Body(requestedSource:another));
+        await endpoint.HandleAsync(request);
+        Assert.Equal(401,request.Response.StatusCode);
+        Assert.False(endpoint.TryRead(out _));
     }
 }
