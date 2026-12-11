@@ -99,6 +99,12 @@
       },
       "agentrunatlas.domain": {
         "type": "Project"
+      },
+      "agentrunatlas.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Domain": "[1.0.0, )"
+        }
       }
     }
   }
