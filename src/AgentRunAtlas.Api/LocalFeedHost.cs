@@ -60,27 +60,12 @@ public sealed class LocalFeedHost : IAsyncDisposable
             context.Response.Headers.CacheControl="no-store";
             context.Response.Headers.XContentTypeOptions="nosniff";
             context.Response.Headers.ContentSecurityPolicy="default-src 'none'; frame-ancestors 'none'";
-            var current=Volatile.Read(ref policy);
-            var headers=context.Request.Headers;
-            if(current is null) { context.Response.StatusCode=503; return; }
-            if(headers.Host.Count!=1 || headers.Origin.Count>1 ||
-                current.Evaluate(context.Connection.RemoteIpAddress,headers.Host.ToString(),
-                    headers.Origin.Count==0?null:headers.Origin.ToString())!=LocalRequestDecision.Allowed)
-            { context.Response.StatusCode=403; return; }
-            if(context.Request.Query.ContainsKey("access_token") || !access.Allows(access.Token(context)))
-            { context.Response.StatusCode=401; return; }
+            var rejection=AdmissionStatus(context,Volatile.Read(ref policy),access);
+            if(rejection!=0){context.Response.StatusCode=rejection;return;}
             await next(context);
         });
         app.MapGet("/snapshot",(HttpContext context,long? offset,int? limit,long? through)=>
-        {
-            try
-            {
-                var page=access.Feed.Read(offset??0,limit??32,through);
-                return access.Allows(access.Token(context))?Results.Ok(page):Results.Unauthorized();
-            }
-            catch(ArgumentException) { return Results.BadRequest(); }
-            catch(InvalidDataException) { return Results.Conflict(); }
-        });
+            ReadSnapshot(context,access,offset,limit,through));
         app.MapHub<FeedHub>("/live",o=>
         {
             // Header credentials only. Browser clients must use long polling; no token in URL.
@@ -93,11 +78,39 @@ public sealed class LocalFeedHost : IAsyncDisposable
         {
             await app.StartAsync(cancellationToken);
             var uri=new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-            if(uri.Scheme!="http" || uri.Host!="127.0.0.1") throw new InvalidOperationException("Unexpected listener.");
+            ValidateListener(uri);
             Volatile.Write(ref policy,new LocalRequestPolicy(uri.Port));
             return new(app,uri);
         }
         catch { await app.DisposeAsync(); throw; }
+    }
+    internal static void ValidateListener(Uri uri)
+    {
+        if(uri.Scheme!="http" || uri.Host!="127.0.0.1")throw new InvalidOperationException("Unexpected listener.");
+    }
+
+    // Shared admission logic is independently testable during startup before the listener
+    // policy is published, without weakening the actual loopback listener.
+    internal static int AdmissionStatus(HttpContext context,LocalRequestPolicy? current,FeedAccess access)
+    {
+        var headers=context.Request.Headers;
+        if(current is null)return 503;
+        if(headers.Host.Count!=1 || headers.Origin.Count>1 ||
+            current.Evaluate(context.Connection.RemoteIpAddress,headers.Host.ToString(),
+                headers.Origin.Count==0?null:headers.Origin.ToString())!=LocalRequestDecision.Allowed)return 403;
+        if(context.Request.Query.ContainsKey("access_token") || !access.Allows(access.Token(context)))return 401;
+        return 0;
+    }
+
+    internal static IResult ReadSnapshot(HttpContext context,FeedAccess access,long? offset,int? limit,long? through)
+    {
+        try
+        {
+            var page=access.Feed.Read(offset??0,limit??32,through);
+            return access.Allows(access.Token(context))?Results.Ok(page):Results.Unauthorized();
+        }
+        catch(ArgumentException){return Results.BadRequest();}
+        catch(InvalidDataException){return Results.Conflict();}
     }
     public async ValueTask DisposeAsync()
     {
