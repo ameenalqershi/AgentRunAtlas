@@ -139,5 +139,34 @@ public sealed class NativeSourceTests : IDisposable
         using(var reader=new StreamReader(old)) Assert.Equal("inside",reader.ReadToEnd());
     }
 
+    [Fact]
+    public void MissingAndNonDirectoryRootsAndDirectoryLeavesFailClosed()
+    {
+        var canonical=OperatingSystem.IsMacOS()&&root.StartsWith("/var/",StringComparison.Ordinal)?"/private"+root:root;
+        var regular=Path.Combine(canonical,"regular");
+        File.WriteAllText(regular,"fixture");
+        Directory.CreateDirectory(Path.Combine(canonical,"dir"));
+        Assert.Throws<UnauthorizedAccessException>(()=>new PinnedSourceRoot(Path.Combine(canonical,"missing")));
+        Assert.Throws<UnauthorizedAccessException>(()=>new PinnedSourceRoot(regular));
+        using var pinned=new PinnedSourceRoot(canonical);
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("dir"));
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("regular/child"));
+    }
+
+    [Fact]
+    [Trait("Platform","WindowsJunction")]
+    public void WindowsRejectsDeviceNamespaceUncAndReservedRootComponents()
+    {
+        Assert.True(OperatingSystem.IsWindows());
+        Assert.Throws<UnauthorizedAccessException>(()=>new PinnedSourceRoot(@"\\localhost\synthetic-unapproved-share"));
+        Assert.Throws<UnauthorizedAccessException>(()=>new PinnedSourceRoot(@"\\?\"+root));
+        Assert.Throws<UnauthorizedAccessException>(()=>new PinnedSourceRoot(Path.Combine(root,"CON")));
+        var allowed=Directory.CreateDirectory(Path.Combine(root,"allowed")).FullName;
+        var link=Path.Combine(root,"alias");
+        using(var child=Process.Start(new ProcessStartInfo("cmd.exe",$"/d /c mklink /J \"{link}\" \"{allowed}\""){UseShellExecute=false})!)
+        {Assert.True(child.WaitForExit(10000));Assert.Equal(0,child.ExitCode);}
+        try{Assert.Throws<UnauthorizedAccessException>(()=>new PinnedSourceRoot(link));}
+        finally{Directory.Delete(link);}
+    }
     public void Dispose()=>Directory.Delete(root,true);
 }
