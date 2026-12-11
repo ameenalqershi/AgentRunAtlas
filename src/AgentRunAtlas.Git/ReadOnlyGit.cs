@@ -29,9 +29,15 @@ public sealed class ReadOnlyGit
     private readonly string executable;
     private readonly TimeSpan deadline;
     private readonly int historyLimit;
+    private readonly Func<Process,bool> startProcess;
     private readonly SemaphoreSlim slots=new(1,1);
     public ReadOnlyGit(string trustedExecutable,TimeSpan? timeout=null,int historyLimit=4000)
+        :this(trustedExecutable,timeout,historyLimit,static process=>process.Start()){}
+    // Internal host-launch seam: the default path still launches the trusted executable.
+    internal ReadOnlyGit(string trustedExecutable,TimeSpan? timeout,int historyLimit,Func<Process,bool> startProcess)
     {
+        ArgumentNullException.ThrowIfNull(startProcess);
+        this.startProcess=startProcess;
         ArgumentException.ThrowIfNullOrWhiteSpace(trustedExecutable);
         if(!Path.IsPathFullyQualified(trustedExecutable)) throw new ArgumentException("Absolute trusted Git executable required.");
         executable=trustedExecutable;
@@ -202,7 +208,7 @@ public sealed class ReadOnlyGit
             "-c","core.hooksPath=","-c","submodule.recurse=false","-c","maintenance.auto=false","-c","gc.auto=0"}) start.ArgumentList.Add(arg);
         foreach(var arg in args) start.ArgumentList.Add(arg);
         using var process=new Process{StartInfo=start};
-        try { if(!process.Start()) throw new GitDiscoveryException("Git unavailable."); }
+        try { if(!startProcess(process)) throw new GitDiscoveryException("Git unavailable."); }
         catch(System.ComponentModel.Win32Exception) { throw new GitDiscoveryException("Git unavailable."); }
         using var cancel=ct.Register(()=>{try{if(!process.HasExited)process.Kill(true);}catch(InvalidOperationException){}});
         var stdout=ReadBounded(process.StandardOutput.BaseStream,MaxOutput,ct);

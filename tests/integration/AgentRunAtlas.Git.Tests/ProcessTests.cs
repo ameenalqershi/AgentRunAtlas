@@ -145,6 +145,25 @@ public sealed class ProcessTests:IDisposable
         finally {Environment.SetEnvironmentVariable(variable,previous);}
     }
 
+    [Fact]
+    public async Task LauncherDecliningToStartDoesNotLeakAdmissionOrReadPipes()
+    {
+        int attempts=0;
+        var reader=new ReadOnlyGit(executable,TimeSpan.FromSeconds(3),1,process=>
+        {
+            Assert.False(process.StartInfo.UseShellExecute);
+            Assert.True(process.StartInfo.RedirectStandardOutput);
+            attempts++;
+            return false;
+        });
+        for(int i=0;i<2;i++)
+        {
+            var failure=await Assert.ThrowsAsync<GitDiscoveryException>(()=>reader.DiscoverAsync(root,Guid.NewGuid(),new byte[32]));
+            Assert.Equal("Git unavailable.",failure.Message);
+        }
+        Assert.Equal(2,attempts);
+    }
+
     private void AssertTerminated()
     {
         int pid=int.Parse(File.ReadAllText(Path.Combine(root,"fixture-pid")),System.Globalization.CultureInfo.InvariantCulture);
