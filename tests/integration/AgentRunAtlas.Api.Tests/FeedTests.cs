@@ -27,10 +27,10 @@ public sealed class FeedTests : IDisposable
         Assert.Equal(CommitStatus.Committed,store.Commit(s,new(start),new(start+10),[Event(start,s)],[new(start,start+10,RangeKind.Event)]).Status);
     }
 
-    private static HubConnection Connect(Uri address,string token)=>new HubConnectionBuilder()
+    private static HubConnection Connect(Uri address,string token,HttpTransportType transport=HttpTransportType.WebSockets)=>new HubConnectionBuilder()
         .WithUrl(new Uri(address,"/live"),o=>
         {
-            o.Transports=HttpTransportType.WebSockets;
+            o.Transports=transport;
             o.AccessTokenProvider=()=>Task.FromResult<string?>(token);
         }).Build();
 
@@ -127,6 +127,75 @@ public sealed class FeedTests : IDisposable
         await connection.StartAsync(timeout.Token);
         await using var stream=connection.StreamAsync<FeedPage>("Subscribe",5L,timeout.Token).GetAsyncEnumerator(timeout.Token);
         await Assert.ThrowsAsync<HubException>(async()=>await stream.MoveNextAsync());
+    }
+
+
+    [Fact]
+    public async Task LongPollingRequiresAcknowledgementAndResumes()
+    {
+        var store=Store(); Commit(store,0);
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant);
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var connection=Connect(host.Address,token,HttpTransportType.LongPolling);
+        await connection.StartAsync(timeout.Token);
+        await using var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await stream.MoveNextAsync());
+        Assert.Equal(10,stream.Current.NextOffset);
+        await Assert.ThrowsAsync<HubException>(()=>connection.InvokeAsync("Acknowledge",999L,timeout.Token));
+        Commit(store,10);
+        await connection.InvokeAsync("Acknowledge",10L,timeout.Token);
+        Assert.True(await stream.MoveNextAsync());
+        Assert.Equal(20,stream.Current.NextOffset);
+        await connection.InvokeAsync("Acknowledge",20L,timeout.Token);
+    }
+
+    [Fact]
+    public async Task UnacknowledgedPageTimesOutWithoutSendingNextPage()
+    {
+        var store=Store(); Commit(store,0);
+        var (grant,token)=ReadAccessGrant.Issue(scope,DateTimeOffset.UtcNow,TimeSpan.FromMinutes(5));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant,ackTimeout:TimeSpan.FromSeconds(1));
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var connection=Connect(host.Address,token);
+        await connection.StartAsync(timeout.Token);
+        await using var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await stream.MoveNextAsync());
+        Commit(store,10);
+        await Assert.ThrowsAsync<HubException>(async()=>await stream.MoveNextAsync());
+        // New subscription starts at last applied offset after previous credit was released.
+        await using var resumed=connection.StreamAsync<FeedPage>("Subscribe",10L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await resumed.MoveNextAsync());
+        Assert.Equal(20,resumed.Current.NextOffset);
+    }
+
+    [Fact]
+    public async Task ExpiredGrantStopsExistingStreamAndSnapshot()
+    {
+        var store=Store(); Commit(store,0);
+        var clock=new ManualClock(DateTimeOffset.UtcNow);
+        var (grant,token)=ReadAccessGrant.Issue(scope,clock.GetUtcNow(),TimeSpan.FromMinutes(1));
+        await using var host=await LocalFeedHost.StartAsync(store,scope,grant,clock:clock);
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var connection=Connect(host.Address,token);
+        await connection.StartAsync(timeout.Token);
+        await using var stream=connection.StreamAsync<FeedPage>("Subscribe",0L,timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Assert.True(await stream.MoveNextAsync());
+        await connection.InvokeAsync("Acknowledge",10L,timeout.Token);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Commit(store,10);
+        await Assert.ThrowsAsync<HubException>(async()=>await stream.MoveNextAsync());
+        using var client=new HttpClient{BaseAddress=host.Address};
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        using var denied=await client.GetAsync("/snapshot",timeout.Token);
+        Assert.Equal(HttpStatusCode.Unauthorized,denied.StatusCode);
+    }
+
+    private sealed class ManualClock(DateTimeOffset initial):TimeProvider
+    {
+        private long ticks=initial.UtcTicks;
+        public override DateTimeOffset GetUtcNow()=>new(Interlocked.Read(ref ticks),TimeSpan.Zero);
+        public void Advance(TimeSpan amount)=>Interlocked.Add(ref ticks,amount.Ticks);
     }
 
     public void Dispose()=>Directory.Delete(root,true);

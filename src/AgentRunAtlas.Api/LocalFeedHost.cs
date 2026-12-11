@@ -23,9 +23,9 @@ public sealed class LocalFeedHost : IAsyncDisposable
     private LocalFeedHost(WebApplication app,Uri address)=>(this.app,Address)=(app,address);
 
     public static async Task<LocalFeedHost> StartAsync(SqliteEventStore store,SourceScope scope,
-        ReadAccessGrant grant,CancellationToken cancellationToken=default)
+        ReadAccessGrant grant,CancellationToken cancellationToken=default,TimeProvider? clock=null,TimeSpan? ackTimeout=null)
     {
-        var access=new FeedAccess(store,scope,grant);
+        var access=new FeedAccess(store,scope,grant,clock,ackTimeout);
         var builder=WebApplication.CreateSlimBuilder(new WebApplicationOptions{Args=[]});
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection();
@@ -49,7 +49,7 @@ public sealed class LocalFeedHost : IAsyncDisposable
         {
             o.EnableDetailedErrors=false;
             o.MaximumReceiveMessageSize=4096;
-            o.MaximumParallelInvocationsPerClient=1;
+            o.MaximumParallelInvocationsPerClient=2;
             o.StreamBufferCapacity=2;
             o.ClientTimeoutInterval=TimeSpan.FromSeconds(20);
         });
