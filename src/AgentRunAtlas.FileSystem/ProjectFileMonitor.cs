@@ -9,6 +9,7 @@ public sealed class ProjectFileMonitor : IDisposable
     private readonly WatchPolicy policy;
     private readonly MetadataScanner scanner;
     private readonly LinuxDirectoryIdentity? native;
+    private readonly PlatformRootIdentity? platformRoot;
     private readonly Dictionary<string,Microsoft.Win32.SafeHandles.SafeFileHandle> pins=new(StringComparer.Ordinal);
     private readonly object gate=new();
     private readonly Dictionary<string,FileSystemWatcher> watchers=new(StringComparer.Ordinal);
@@ -24,7 +25,9 @@ public sealed class ProjectFileMonitor : IDisposable
         this.policy=policy??new();
         MetadataScanner.CheckRoot(root);
         native=LinuxDirectoryIdentity.Supported?new(root):null;
-        scanner=new(root,this.policy,native);
+        platformRoot=OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()?new(root):null;
+        if(native is null && platformRoot is null) throw new PlatformNotSupportedException("Native root identity required.");
+        scanner=new(root,this.policy,native,platformRoot);
     }
 
     public bool NeedsRefresh=>Volatile.Read(ref dirty)!=0;
@@ -37,7 +40,18 @@ public sealed class ProjectFileMonitor : IDisposable
         Interlocked.Exchange(ref dirty,1);
     }
 
-    public WatchRefresh Refresh()
+    public WatchRefresh Refresh()=>RefreshCore(null);
+
+    public DurableWatchRefresh RefreshDurable(FileActivityJournal journal,Guid generation)
+    {
+        ArgumentNullException.ThrowIfNull(journal);
+        if(generation==Guid.Empty) throw new ArgumentException("Source generation is required.");
+        DurableWatchRefresh? receipt=null;
+        var refresh=RefreshCore((snapshot,metadata)=>receipt=journal.ReconcileSnapshot(generation,root+"\n"+(native?.RootIdentity??platformRoot!.Identity)+"\n"+policy.NamespaceIdentity,snapshot,metadata));
+        return receipt??new DurableWatchRefresh(null,0,false,refresh.Coverage,refresh.WatchCount,true,0);
+    }
+
+    private WatchRefresh RefreshCore(Action<ProjectSnapshot,WatchRefresh>? persist)
     {
         lock(gate)
         {
@@ -116,9 +130,15 @@ public sealed class ProjectFileMonitor : IDisposable
                 foreach(var path in prior.Files.Keys)
                     if(!next.Files.ContainsKey(path)) activities.Add(new(path,FileChangeKind.Deleted));
             }
+            var refresh=new WatchRefresh(true,nativeHints?WatchCoverage.NativeHints:WatchCoverage.PollingOnly,watchers.Count,recovering,
+                Array.AsReadOnly(activities.OrderBy(x=>x.RelativePath,StringComparer.Ordinal).ToArray())){ObservationGap=prior is null};
+            if(persist is not null)
+            {
+                try { persist(next,refresh); }
+                catch { ReportOverflow(); throw; }
+            }
             prior=next;
-            return new(true,nativeHints?WatchCoverage.NativeHints:WatchCoverage.PollingOnly,watchers.Count,recovering,
-                Array.AsReadOnly(activities.OrderBy(x=>x.RelativePath,StringComparer.Ordinal).ToArray()));
+            return refresh;
         }
     }
     private void Hint(object sender,FileSystemEventArgs args)=>Interlocked.Exchange(ref dirty,1);
@@ -139,6 +159,7 @@ public sealed class ProjectFileMonitor : IDisposable
             disposed=true;
             ClearWatchers();
             native?.Dispose();
+            platformRoot?.Dispose();
         }
     }
 }

@@ -22,6 +22,8 @@ public sealed class WatchPolicy
         }
     }
     internal bool Excludes(string name)=>excluded.Contains(name);
+    // Exclusions define the observed namespace; changing them needs a new generation.
+    internal string NamespaceIdentity=>System.Text.Json.JsonSerializer.Serialize(excluded.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).Select(x=>x.ToUpperInvariant()));
 }
 
 public enum FileChangeKind { Created, Modified, Deleted }
@@ -31,4 +33,5 @@ public sealed record WatchRefresh(bool Complete,WatchCoverage Coverage,int Watch
     IReadOnlyList<FileActivity> Activities)
 {
     public Guid BatchId { get; init; }=Guid.NewGuid();
+    public bool ObservationGap { get; init; }
 }

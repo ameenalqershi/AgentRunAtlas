@@ -10,15 +10,20 @@ public sealed record JournalActivity(string PathId,FileChangeKind Kind);
 /// <summary>Dedicated owner-provisioned SQLite journal. Only scoped HMAC path
 /// identifiers and change kinds are persisted, never names/content or agent claims.
 /// This is a distinct FS evidence model, not a provider event/source cursor.</summary>
-public sealed class FileActivityJournal : IDisposable
+public sealed partial class FileActivityJournal : IDisposable
 {
     private readonly string connectionString,scope;
     private readonly byte[] key;
     private readonly object gate=new();
     private bool disposed;
     private readonly int? maxPages;
+    private readonly Action<bool>? commitProbe;
     public FileActivityJournal(string privateDatabasePath,Guid project,ReadOnlySpan<byte> ownerKey,int? maxPages=null)
+        : this(privateDatabasePath,project,ownerKey,maxPages,null) {}
+
+    internal FileActivityJournal(string privateDatabasePath,Guid project,ReadOnlySpan<byte> ownerKey,int? maxPages,Action<bool>? commitProbe)
     {
+        this.commitProbe=commitProbe;
         if(!Path.IsPathFullyQualified(privateDatabasePath) || project==Guid.Empty || ownerKey.Length!=32)
             throw new ArgumentException("Private absolute database, project and 32-byte key required.");
         if(maxPages is <16) throw new ArgumentOutOfRangeException(nameof(maxPages));
@@ -30,6 +35,9 @@ public sealed class FileActivityJournal : IDisposable
         using var schema=Command(db,tx,"""
             CREATE TABLE IF NOT EXISTS fs_batches(project TEXT NOT NULL,batch TEXT NOT NULL,digest BLOB NOT NULL,complete INTEGER NOT NULL,coverage INTEGER NOT NULL,watch_count INTEGER NOT NULL,recovery INTEGER NOT NULL,PRIMARY KEY(project,batch));
             CREATE TABLE IF NOT EXISTS fs_activities(project TEXT NOT NULL,batch TEXT NOT NULL,ordinal INTEGER NOT NULL,path_id TEXT NOT NULL,kind INTEGER NOT NULL,PRIMARY KEY(project,batch,ordinal),FOREIGN KEY(project,batch) REFERENCES fs_batches(project,batch));
+            CREATE TABLE IF NOT EXISTS fs_baselines(project TEXT NOT NULL,generation TEXT NOT NULL,binding TEXT NOT NULL,revision INTEGER NOT NULL,last_batch TEXT NOT NULL,PRIMARY KEY(project,generation));
+            CREATE TABLE IF NOT EXISTS fs_baseline_rows(project TEXT NOT NULL,generation TEXT NOT NULL,path_id TEXT NOT NULL,stamp TEXT NOT NULL,PRIMARY KEY(project,generation,path_id));
+            CREATE TABLE IF NOT EXISTS fs_revisions(project TEXT NOT NULL,generation TEXT NOT NULL,revision INTEGER NOT NULL,batch TEXT NOT NULL,restart_gap INTEGER NOT NULL,PRIMARY KEY(project,generation,revision),FOREIGN KEY(project,batch) REFERENCES fs_batches(project,batch));
             """);
         schema.ExecuteNonQuery(); tx.Commit();
         key=ownerKey.ToArray();

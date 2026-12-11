@@ -6,7 +6,7 @@ internal sealed record ProjectSnapshot(Dictionary<string,FileStamp> Files,HashSe
 /// <summary>Bounded metadata-only scanner. A failed or truncated scan is never a complete snapshot.
 /// Portable enumeration cannot prove containment against concurrent hostile rename/mount mutation;
 /// the root and directory topology must be owner-controlled.</summary>
-internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirectoryIdentity? native)
+internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirectoryIdentity? native,PlatformRootIdentity? platformRoot)
 {
     internal static void CheckDirectory(string path)
     {
@@ -25,6 +25,7 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirect
     {
         CheckRoot(root);
         native?.VerifyRoot(root);
+        platformRoot?.Verify(root);
         var files=new Dictionary<string,FileStamp>(StringComparer.Ordinal);
         var dirs=new HashSet<string>(StringComparer.Ordinal);
         var queue=new Queue<(string Full,string Relative,int Depth)>();
@@ -33,6 +34,7 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirect
         while(queue.TryDequeue(out var item))
         {
             CheckDirectory(item.Full);
+            using var directoryGuard=platformRoot is null?null:new PlatformRootIdentity(item.Full);
             using var pinned=native?.PinDirectory(item.Relative);
             var identity=pinned is null?(LinuxDirectoryIdentity.Identity?)null:LinuxDirectoryIdentity.Identify(pinned);
             var enumerationPath=pinned is null?item.Full:LinuxDirectoryIdentity.HandlePath(pinned);
@@ -71,6 +73,7 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirect
                     files.Add(relative,new(info.Length,info.LastWriteTimeUtc.Ticks,info.CreationTimeUtc.Ticks));
                 }
             }
+            directoryGuard?.Verify(item.Full);
             if(pinned is not null)
             {
                 using var again=native!.PinDirectory(item.Relative);
@@ -80,6 +83,7 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirect
         }
         CheckRoot(root);
         native?.VerifyRoot(root);
+        platformRoot?.Verify(root);
         return new(files,dirs);
     }
 }

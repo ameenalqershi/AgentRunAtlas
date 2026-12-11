@@ -6,6 +6,33 @@ namespace AgentRunAtlas.FileSystem;
 public sealed class MonitorLoop(ProjectFileMonitor monitor,TimeProvider? clock=null)
 {
     private int running;
+    public async Task RunDurableJournalAsync(FileActivityJournal journal,Guid generation,TimeSpan debounce,
+        TimeSpan reconciliationInterval,CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(journal);
+        if(generation==Guid.Empty || debounce<TimeSpan.FromMilliseconds(20) || debounce>TimeSpan.FromSeconds(5) ||
+            reconciliationInterval<debounce || reconciliationInterval>TimeSpan.FromMinutes(5))
+            throw new ArgumentOutOfRangeException(nameof(debounce));
+        if(Interlocked.Exchange(ref running,1)!=0) throw new InvalidOperationException("Loop already running.");
+        var time=clock??TimeProvider.System;
+        try
+        {
+            var last=time.GetTimestamp();
+            bool retry=true;
+            while(!cancellationToken.IsCancellationRequested)
+            {
+                if(retry || monitor.NeedsRefresh || time.GetElapsedTime(last)>=reconciliationInterval)
+                {
+                    try { retry=!monitor.RefreshDurable(journal,generation).Complete; }
+                    catch(Microsoft.Data.Sqlite.SqliteException ex) when(ex.SqliteErrorCode is 5 or 6 or 13) { retry=true; }
+                    last=time.GetTimestamp();
+                }
+                await Task.Delay(debounce,time,cancellationToken);
+            }
+        }
+        finally { Volatile.Write(ref running,0); }
+    }
+
     public Task RunJournalAsync(FileActivityJournal journal,TimeSpan debounce,TimeSpan reconciliationInterval,
         CancellationToken cancellationToken)
     {

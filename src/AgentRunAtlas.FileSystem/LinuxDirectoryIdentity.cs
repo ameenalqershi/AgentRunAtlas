@@ -20,6 +20,7 @@ internal sealed class LinuxDirectoryIdentity : IDisposable
         try { expected=Identify(root); }
         catch { root.Dispose(); throw; }
     }
+    internal string RootIdentity=>FormattableString.Invariant($"linux-root:{expected.Major}:{expected.Minor}:{expected.Inode}");
     internal static bool Supported=>OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
     internal SafeFileHandle PinDirectory(string relative)
     {

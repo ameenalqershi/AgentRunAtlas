@@ -215,5 +215,32 @@ public sealed class MonitorTests : IDisposable
         }
     }
 
+    [Fact]
+    public void NativeRootReplacementCannotSilentlyChangeAuthorizedTree()
+    {
+        var watched=Directory.CreateDirectory(Path.Combine(root,"watched")).FullName;
+        var moved=Path.Combine(root,"moved");
+        using var monitor=new ProjectFileMonitor(watched);
+        Assert.True(monitor.Refresh().Complete);
+        if(OperatingSystem.IsWindows())
+        {
+            var error=Record.Exception(()=>Directory.Move(watched,moved));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+            Assert.True(monitor.Refresh().Complete);
+        }
+        else
+        {
+            Directory.Move(watched,moved);
+            Directory.CreateDirectory(watched);
+            File.WriteAllText(Path.Combine(watched,"wrong"),"outside original identity");
+            var failure=monitor.Refresh();
+            Assert.False(failure.Complete);
+            Assert.Empty(failure.Activities);
+            Directory.Delete(watched,true);
+            Directory.Move(moved,watched);
+            Assert.True(monitor.Refresh().Complete);
+        }
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }
