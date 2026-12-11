@@ -11,6 +11,7 @@
     <ProjectReference Include="../../src/AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" />
     <ProjectReference Include="../../src/AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" />
     <ProjectReference Include="../../src/AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj" />
+    <ProjectReference Include="../../src/AgentRunAtlas.Runtime/AgentRunAtlas.Runtime.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
