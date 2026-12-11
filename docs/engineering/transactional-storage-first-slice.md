@@ -67,3 +67,7 @@ The v2-to-v3 upgrade now rebuilds work observations from validated, bounded norm
 ## Structural coverage reconciliation
 
 VerifyCoverage validates a snapshot of each source scope: the durable cursor equals the end of the contiguous ranges and receipts; no gaps, overlaps, invalid range kinds, orphan events or mismatched accepted/rejected range associations are permitted. It does not rewrite evidence or prove file contents or verify cryptographic history. ReadCommittedPage rejects oversized stored blobs before materializing them. Twenty-five Linux storage cases pass, including five corruption fixtures and a stored oversized blob fixture.
+
+## Replay reconciliation hardening
+
+A matching idempotency receipt no longer acknowledges missing or inconsistent committed rows. Replay checks the bounded range and normalized event metadata against the proposed batch, rejects malformed fingerprints and stored blobs beyond the metadata limit, and refuses a receipt ahead of the durable cursor. Structural reconciliation also checks that receipt start/end match coverage boundaries. The first committed ingestion timestamp is still preserved and ignored for retry equality. These are consistency checks, not a cryptographic attestation against a privileged database writer. Thirty-one Linux storage tests pass, including six new corruption cases.

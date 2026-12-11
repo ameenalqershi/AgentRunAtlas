@@ -70,6 +70,9 @@ public sealed class LocalMetadataEndpoint
             var normalized = EventNormalizer.Read(buffer.AsMemory(0,count));
             if (!normalized.Accepted || normalized.Event is not { } value)
             { context.Response.StatusCode = 400; return; }
+            if (value.Times.SourceKind==SourceTimeKind.HostObserved ||
+                value.Evidence.Kind is EvidenceKind.Observed or EvidenceKind.Inferred)
+            { context.Response.StatusCode=400; return; }
             var scope = value.Key.Session;
             if (scope.DeviceId != device || scope.ProjectId != project || scope.Provider != provider || value.Key.SourceId != generation)
             { context.Response.StatusCode = 403; return; }
