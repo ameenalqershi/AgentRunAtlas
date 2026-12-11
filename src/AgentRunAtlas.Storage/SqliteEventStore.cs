@@ -69,7 +69,33 @@ public sealed class SqliteEventStore
                 """);
             schema.ExecuteNonQuery();
         }
-        else if (value != 3) throw new InvalidOperationException("Unsupported storage schema.");
+        else if (value == 2)
+        {
+            // v2 already contains normalized event payloads and complete coverage. Rebuild the
+            // new derived work projection in the same transaction, without changing receipts/cursors.
+            using (var schema = Command(db,tx,"""
+                CREATE TABLE work_observations (scope TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT NOT NULL, turn_id TEXT NOT NULL, kind TEXT NOT NULL, occurred_ticks INTEGER NOT NULL, position INTEGER NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(scope,session_id,run_id,turn_id));
+                """)) schema.ExecuteNonQuery();
+            using (var rows = Command(db,tx,"SELECT scope,session_id,position,event_key,payload FROM events ORDER BY scope,position;"))
+            using (var reader=rows.ExecuteReader())
+            {
+                while(reader.Read())
+                {
+                    if(reader.IsDBNull(4) || reader.GetBytes(4,0,null,0,0)>EventJson.MaxBytes)
+                        throw new InvalidDataException("Legacy event payload invalid.");
+                    var normalized=EventNormalizer.Read((byte[])reader.GetValue(4));
+                    if(!normalized.Accepted || normalized.Event is not { } e ||
+                        new SourceScope(e.Key.Session.DeviceId,e.Key.Session.ProjectId,e.Key.Session.Provider,e.Key.SourceId).Key!=reader.GetString(0) ||
+                        e.Key.Session.SessionId.ToString()!=reader.GetString(1) ||
+                        e.Key.Position!=reader.GetInt64(2) || e.Key.DedupeKey!=reader.GetString(3))
+                        throw new InvalidDataException("Legacy event identity or payload invalid.");
+                    WriteWorkObservation(db,tx,reader.GetString(0),reader.GetString(1),e);
+                }
+            }
+            using var upgrade=Command(db,tx,"PRAGMA user_version = 3;");
+            upgrade.ExecuteNonQuery();
+        }
+        else if (value != 3) throw new InvalidOperationException("Unsupported storage schema; v1 lacks coverage receipts.");
         using (var index = Command(db,tx,"CREATE UNIQUE INDEX IF NOT EXISTS events_source_position ON events(scope,position);"))
             index.ExecuteNonQuery();
         tx.Commit();
@@ -284,19 +310,7 @@ public sealed class SqliteEventStore
                     """,("$s",key),("$i",session),("$k",dto.Kind),("$t",time.UtcTicks),("$p",value.Key.Position),("$e",dto.Evidence));
                 observation.ExecuteNonQuery();
             }
-            if (value.Times.OccurredAt is { } workTime && value.Run is { } run &&
-                value.Kind is EventKind.RunStarted or EventKind.RunCompleted or EventKind.RunFailed or EventKind.TurnStarted or EventKind.TurnCompleted)
-            {
-                var dto=EventNormalizer.ToContract(value);
-                var turnId=value.Kind is EventKind.TurnStarted or EventKind.TurnCompleted ? value.Turn!.TurnId.ToString() : "";
-                using var observation=Command(db,tx,"""
-                    INSERT INTO work_observations VALUES ($s,$i,$r,$u,$k,$t,$p,$e)
-                    ON CONFLICT(scope,session_id,run_id,turn_id) DO UPDATE SET kind=excluded.kind,occurred_ticks=excluded.occurred_ticks,position=excluded.position,evidence=excluded.evidence
-                    WHERE excluded.occurred_ticks > occurred_ticks OR (excluded.occurred_ticks=occurred_ticks AND excluded.position>position);
-                    """,("$s",key),("$i",session),("$r",run.RunId.ToString()),("$u",turnId),("$k",dto.Kind),
-                    ("$t",workTime.UtcTicks),("$p",value.Key.Position),("$e",dto.Evidence));
-                observation.ExecuteNonQuery();
-            }
+            WriteWorkObservation(db,tx,key,session,value);
         }
         foreach(var range in ranges)
         {
@@ -315,6 +329,23 @@ public sealed class SqliteEventStore
         tx.Commit();
         commitProbe?.Invoke(true);
         return new(CommitStatus.Committed,nextCursor,next.DiscardingOversizedRecord);
+    }
+
+    private static void WriteWorkObservation(SqliteConnection db,SqliteTransaction tx,string key,string session,AgentEvent value)
+    {
+    if (value.Times.OccurredAt is { } workTime && value.Run is { } run &&
+        value.Kind is EventKind.RunStarted or EventKind.RunCompleted or EventKind.RunFailed or EventKind.TurnStarted or EventKind.TurnCompleted)
+    {
+        var dto=EventNormalizer.ToContract(value);
+        var turnId=value.Kind is EventKind.TurnStarted or EventKind.TurnCompleted ? value.Turn!.TurnId.ToString() : "";
+        using var observation=Command(db,tx,"""
+            INSERT INTO work_observations VALUES ($s,$i,$r,$u,$k,$t,$p,$e)
+            ON CONFLICT(scope,session_id,run_id,turn_id) DO UPDATE SET kind=excluded.kind,occurred_ticks=excluded.occurred_ticks,position=excluded.position,evidence=excluded.evidence
+            WHERE excluded.occurred_ticks > occurred_ticks OR (excluded.occurred_ticks=occurred_ticks AND excluded.position>position);
+            """,("$s",key),("$i",session),("$r",run.RunId.ToString()),("$u",turnId),("$k",dto.Kind),
+            ("$t",workTime.UtcTicks),("$p",value.Key.Position),("$e",dto.Evidence));
+        observation.ExecuteNonQuery();
+    }
     }
 
     private SqliteConnection Open()
