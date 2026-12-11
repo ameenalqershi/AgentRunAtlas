@@ -53,6 +53,31 @@ public sealed class NativeBoundaryTests:IDisposable
     }
 
     [Fact]
+    public void WindowsRejectsNonNtfsAndInvalidSingleComponents()
+    {
+        WindowsPinnedRoot.RequireNtfs(true,"ntfs");
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireNtfs(false,"NTFS"));
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireNtfs(true,"FAT32"));
+        WindowsPinnedRoot.RequireComponent("ordinary");
+        foreach(var name in new[]{"a/b","a\\b","..","CON"})
+            Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.RequireComponent(name));
+    }
+    [Fact]
+    [Trait("Platform","WindowsJunction")]
+    public void WindowsNonDiskAndUnopenedDriveAreRejected()
+    {
+        using var invalid=new SafeFileHandle(new IntPtr(-1),false);
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.Inspect(invalid,false));
+        using var pipe=new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
+        using var borrowed=new SafeFileHandle(pipe.SafePipeHandle.DangerousGetHandle(),false);
+        Assert.Throws<UnauthorizedAccessException>(()=>WindowsPinnedRoot.Inspect(borrowed,false));
+        var used=DriveInfo.GetDrives().Select(d=>char.ToUpperInvariant(d.Name[0])).ToHashSet();
+        var missing=Enumerable.Range('D',23).Select(x=>(char)x).FirstOrDefault(x=>!used.Contains(x));
+        Assert.NotEqual('\0',missing);
+        Assert.Throws<UnauthorizedAccessException>(()=>new WindowsPinnedRoot(missing+":\\"));
+    }
+
+    [Fact]
     [Trait("Platform","MacNative")]
     public void DarwinInvalidDescriptorReturnsNativeError()
     {
