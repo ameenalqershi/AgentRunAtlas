@@ -14,10 +14,12 @@ internal sealed class LinuxDirectoryIdentity : IDisposable
     private readonly SafeFileHandle root;
     private readonly Identity expected;
     internal readonly record struct Identity(ulong Inode,uint Major,uint Minor);
-    internal LinuxDirectoryIdentity(string path)
+    internal LinuxDirectoryIdentity(string path):this(path,Identify){}
+    internal LinuxDirectoryIdentity(string path,Func<SafeFileHandle,Identity> inspect)
     {
+        ArgumentNullException.ThrowIfNull(inspect);
         root=Open(-100,path,OPath|Directory|Cloexec,NoMagic|NoSymlink);
-        try { expected=Identify(root); }
+        try { expected=inspect(root); }
         catch { root.Dispose(); throw; }
     }
     internal string RootIdentity=>FormattableString.Invariant($"linux-root:{expected.Major}:{expected.Minor}:{expected.Inode}");

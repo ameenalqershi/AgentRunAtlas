@@ -36,7 +36,8 @@ internal sealed class MetadataScanner(string root,WatchPolicy policy,LinuxDirect
             CheckDirectory(item.Full);
             using var directoryGuard=platformRoot is null?null:new PlatformRootIdentity(item.Full);
             using var pinned=native?.PinDirectory(item.Relative);
-            var identity=pinned is null?(LinuxDirectoryIdentity.Identity?)null:LinuxDirectoryIdentity.Identify(pinned);
+            // Identity is only consumed when pinned is non-null; no nullable sentinel is needed.
+            var identity=pinned is null?default:LinuxDirectoryIdentity.Identify(pinned);
             var enumerationPath=pinned is null?item.Full:LinuxDirectoryIdentity.HandlePath(pinned);
             if(!dirs.Add(item.Relative)) throw new IOException("Repeated directory.");
             if(dirs.Count>policy.DirectoryBudget) throw new IOException("Directory budget exceeded.");

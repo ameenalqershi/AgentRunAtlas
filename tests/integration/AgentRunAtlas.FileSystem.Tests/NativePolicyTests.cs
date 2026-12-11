@@ -3,6 +3,33 @@ namespace AgentRunAtlas.FileSystem.Tests;
 public sealed class NativePolicyTests
 {
     [Fact]
+    public void UnsupportedRootStrategyIsNeverAdmitted()
+    {
+        ProjectFileMonitor.RequireNativeRoot(true,false);
+        ProjectFileMonitor.RequireNativeRoot(false,true);
+        Assert.Throws<PlatformNotSupportedException>(()=>ProjectFileMonitor.RequireNativeRoot(false,false));
+    }
+    [Fact]
+    [Trait("Platform","LinuxNative")]
+    public void ActualPinnedRootHandleIsClosedWhenIdentityInspectionFails()
+    {
+        var root=Directory.CreateTempSubdirectory("ara-native-cleanup-").FullName;
+        Microsoft.Win32.SafeHandles.SafeFileHandle? captured=null;
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(()=>new LinuxDirectoryIdentity(root,handle=>
+            {
+                captured=handle;Assert.False(handle.IsInvalid);
+                throw new UnauthorizedAccessException("Synthetic identity inspection failure");
+            }));
+            Assert.NotNull(captured);Assert.True(captured.IsClosed);
+            using var normal=new LinuxDirectoryIdentity(root);
+            normal.VerifyRoot(root);
+        }
+        finally{Directory.Delete(root,true);}
+    }
+
+    [Fact]
     public void UnsupportedPlatformsAndArchitecturesAreExplicit()
     {
         Assert.True(LinuxDirectoryIdentity.Supports(true,Architecture.X64));

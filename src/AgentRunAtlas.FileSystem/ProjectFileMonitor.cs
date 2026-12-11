@@ -33,8 +33,13 @@ public sealed class ProjectFileMonitor : IDisposable
         MetadataScanner.CheckRoot(root);
         native=LinuxDirectoryIdentity.Supported?new(root):null;
         platformRoot=OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()?new(root):null;
-        if(native is null && platformRoot is null) throw new PlatformNotSupportedException("Native root identity required.");
+        RequireNativeRoot(native is not null,platformRoot is not null);
         scanner=new(root,this.policy,native,platformRoot);
+    }
+
+    internal static void RequireNativeRoot(bool linux,bool platform)
+    {
+        if(!linux&&!platform)throw new PlatformNotSupportedException("Native root identity required.");
     }
 
     public bool NeedsRefresh=>Volatile.Read(ref dirty)!=0;
