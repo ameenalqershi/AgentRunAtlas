@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "agentrunatlas.contracts": {
+        "type": "Project"
+      },
+      "agentrunatlas.domain": {
+        "type": "Project"
+      }
+    }
+  }
+}

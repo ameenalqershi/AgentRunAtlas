@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" />
+    <Project Path="src/AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj" />
+    <Project Path="src/AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentRunAtlas.UnitTests/AgentRunAtlas.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tooling/">
+    <Project Path="tooling/AgentRunAtlas.FoundationValidator/AgentRunAtlas.FoundationValidator.csproj" />
+  </Folder>
+</Solution>
