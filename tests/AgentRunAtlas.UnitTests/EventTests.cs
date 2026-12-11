@@ -228,4 +228,26 @@ public sealed class EventTests
         var bytes = EventJson.Serialize(Fixture());
         Assert.Equal(EventRejection.InvalidJson, EventNormalizer.Read(bytes.AsMemory(0, bytes.Length - 1)).Rejection);
     }
+
+    [Theory]
+    [InlineData("{\"\\uD800\":0}")]
+    [InlineData("{\"kind\":\"\\uDC00\"}")]
+    public void Invalid_unicode_does_not_escape_the_rejection_boundary(string json) =>
+        Assert.Equal(EventRejection.InvalidJson, EventNormalizer.Read(Encoding.UTF8.GetBytes(json)).Rejection);
+
+    [Fact]
+    public void Invalid_utf8_and_deterministic_corruptions_do_not_crash_normalization()
+    {
+        byte[] invalid = [(byte)'{', (byte)'"', 0xff, (byte)'"', (byte)':', (byte)'0', (byte)'}'];
+        Assert.Equal(EventRejection.InvalidJson, EventNormalizer.Read(invalid).Rejection);
+        var fixture = EventJson.Serialize(Fixture());
+        var random = new Random(42);
+        for (var i = 0; i < 256; i++)
+        {
+            var corrupted = (byte[])fixture.Clone();
+            corrupted[random.Next(corrupted.Length)] = (byte)random.Next(256);
+            var result = EventNormalizer.Read(corrupted);
+            Assert.True(result.Accepted || result.Event is null);
+        }
+    }
 }

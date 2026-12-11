@@ -20,15 +20,24 @@ public static class EventJson
     public static AgentEventDto Deserialize(ReadOnlyMemory<byte> utf8)
     {
         if (utf8.Length > MaxBytes) throw new JsonException("Event input exceeds the byte limit.");
-        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = MaxDepth });
-        RejectDuplicateProperties(document.RootElement);
-        return document.RootElement.Deserialize<AgentEventDto>(Options)
-            ?? throw new JsonException("An event must be an object.");
+        try
+        {
+            using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = MaxDepth });
+            ValidateJson(document.RootElement);
+            return document.RootElement.Deserialize<AgentEventDto>(Options)
+                ?? throw new JsonException("An event must be an object.");
+        }
+        catch (InvalidOperationException)
+        {
+            // JsonDocument defers string decoding and throws this for invalid UTF-8/surrogates.
+            // Normalize it here without retaining the original text or exception.
+            throw new JsonException("Event JSON contains invalid text encoding.");
+        }
     }
 
     public static byte[] Serialize(AgentEventDto value) => JsonSerializer.SerializeToUtf8Bytes(value, Options);
 
-    private static void RejectDuplicateProperties(JsonElement element)
+    private static void ValidateJson(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
         {
@@ -36,12 +45,17 @@ public static class EventJson
             foreach (var property in element.EnumerateObject())
             {
                 if (!names.Add(property.Name)) throw new JsonException("Duplicate event properties are not allowed.");
-                RejectDuplicateProperties(property.Value);
+                ValidateJson(property.Value);
             }
         }
         else if (element.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in element.EnumerateArray()) RejectDuplicateProperties(item);
+            foreach (var item in element.EnumerateArray()) ValidateJson(item);
+        }
+        else if (element.ValueKind == JsonValueKind.String)
+        {
+            // Validate even ignored extension values before discarding them.
+            _ = element.GetString();
         }
     }
 

@@ -32,12 +32,17 @@ oversized/deep/duplicate JSON, invalid metadata, cross-session links and unsuppo
 major versions. Unknown fields are discarded; no raw payload is retained. Source
 events cannot claim independent verification. See [contract](event-contract.md).
 
-The Linux unit suite now has 42 passing cases and the Release build has zero
+The Linux unit suite now has 45 cases and the Release build has zero
 warnings/errors. First-increment CI passed on all three platforms at
 `f2606ce1c91c44d9fa6e43dc83c1d0663c9ffb01`:
 [product](https://github.com/ameenalqershi/AgentRunAtlas/actions/runs/48694662271),
 [foundation](https://github.com/ameenalqershi/AgentRunAtlas/actions/runs/48694662192).
 Those runs do not qualify subsequent changes; each pushed revision needs fresh CI.
+
+Malformed-text checks exposed deferred `JsonDocument` decoding exceptions for
+invalid UTF-8 and lone surrogate keys. The parser now validates every key/string,
+including ignored extensions, and converts decoding failures to a sanitized JSON
+rejection. The regression suite includes 256 deterministic byte corruptions.
 
 ## Next safe action
 
