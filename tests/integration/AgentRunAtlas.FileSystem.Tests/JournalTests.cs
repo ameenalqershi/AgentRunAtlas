@@ -61,5 +61,20 @@ public sealed class JournalTests : IDisposable
         Assert.Equal(JournalWrite.Committed,journal.Write(batch));
         Assert.Equal(2,journal.Read(batch.BatchId).Count);
     }
+    [Fact]
+    public void ActualSqliteFullLeavesNoPartialActivityAndAllowsRetry()
+    {
+        using var limited=new FileActivityJournal(Db,project,key,16);
+        var batch=new WatchRefresh(true,WatchCoverage.NativeHints,1,false,
+            Enumerable.Range(0,2000).Select(i=>new FileActivity("item-"+i,FileChangeKind.Created)).ToArray());
+        var failure=Assert.Throws<SqliteException>(()=>limited.Write(batch));
+        Assert.Equal(13,failure.SqliteErrorCode);
+        Assert.Empty(limited.Read(batch.BatchId));
+        using var unrestricted=new FileActivityJournal(Db,project,key);
+        Assert.Equal(JournalWrite.Committed,unrestricted.Write(batch));
+        Assert.Equal(1024,unrestricted.Read(batch.BatchId,0,1024).Count);
+        Assert.Equal(976,unrestricted.Read(batch.BatchId,1024,1024).Count);
+    }
+
     public void Dispose(){CryptographicOperations.ZeroMemory(key);Directory.Delete(root,true);}
 }

@@ -16,10 +16,13 @@ public sealed class FileActivityJournal : IDisposable
     private readonly byte[] key;
     private readonly object gate=new();
     private bool disposed;
-    public FileActivityJournal(string privateDatabasePath,Guid project,ReadOnlySpan<byte> ownerKey)
+    private readonly int? maxPages;
+    public FileActivityJournal(string privateDatabasePath,Guid project,ReadOnlySpan<byte> ownerKey,int? maxPages=null)
     {
         if(!Path.IsPathFullyQualified(privateDatabasePath) || project==Guid.Empty || ownerKey.Length!=32)
             throw new ArgumentException("Private absolute database, project and 32-byte key required.");
+        if(maxPages is <16) throw new ArgumentOutOfRangeException(nameof(maxPages));
+        this.maxPages=maxPages;
         scope=project.ToString("D");
         connectionString=new SqliteConnectionStringBuilder{DataSource=privateDatabasePath,Pooling=false,DefaultTimeout=5}.ToString();
         using var db=Open();
@@ -95,7 +98,13 @@ public sealed class FileActivityJournal : IDisposable
         {
             db.Open();
             using var cmd=Command(db,null,"PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;");
-            cmd.ExecuteNonQuery(); return db;
+            cmd.ExecuteNonQuery();
+            if(maxPages is { } pages)
+            {
+                using var quota=Command(db,null,FormattableString.Invariant($"PRAGMA max_page_count={pages};"));
+                if(Convert.ToInt64(quota.ExecuteScalar())!=pages) throw new InvalidOperationException("Journal exceeds page quota.");
+            }
+            return db;
         }
         catch { db.Dispose(); throw; }
     }
