@@ -6,9 +6,11 @@ Universal Agent Engineering Intelligence Platform.
 
 AgentRunAtlas aims to observe, understand, coordinate and verify engineering work of authorized AI agents. The first planned release is a local-first, read-only monitor of Claude Code and Codex CLI logs, using C#/.NET 10, SQLite, ASP.NET Core, SignalR and React/TypeScript. No paid AI subscription is required for the intended local monitor. No product capabilities have yet been qualified.
 
-- [Arabic overview](README.ar.md)
 - [Architecture draft](ARCHITECTURE.md)
 - [Roadmap](ROADMAP.md)
+- [Master plan and traceability](docs/engineering/master-plan.md)
+
+Project documentation, issue discussions and contributions use English. Arabic task descriptions and planning explanations are maintained in the project Trello board.
 - [Contribution policy](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 - [Reference comparison](docs/research/agenttrail/feature-parity-matrix.md)
