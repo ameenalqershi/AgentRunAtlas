@@ -150,4 +150,36 @@ public sealed class MetadataEndpointTests
         Assert.Equal(401,request.Response.StatusCode);
         Assert.False(endpoint.TryRead(out _));
     }
+
+    [Fact]
+    public async Task UntrustedHttpCannotClaimHostObservation()
+    {
+        var (endpoint,token)=Create();
+        var json=Encoding.UTF8.GetString(Body()).Replace("\"reported\"","\"observed\"",StringComparison.Ordinal);
+        var req=Request(token,Encoding.UTF8.GetBytes(json));
+        await endpoint.HandleAsync(req);
+        Assert.Equal(400,req.Response.StatusCode);
+        Assert.False(endpoint.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task ComposedHostBindsLoopbackAndExposesOnlyIngest()
+    {
+        var (grant,token)=SourceAccessGrant.Issue(device,project,AgentProvider.CodexCli,source,now,TimeSpan.FromMinutes(5));
+        await using var host=await LocalIngressHost.StartAsync(grant,device,project,AgentProvider.CodexCli,source,1);
+        Assert.Equal("127.0.0.1",host.Address.Host);
+        using var client=new HttpClient{BaseAddress=host.Address};
+        using var missing=await client.GetAsync("/anything");
+        Assert.Equal(HttpStatusCode.NotFound,missing.StatusCode);
+        using var request=new HttpRequestMessage(HttpMethod.Post,"/ingest");
+        request.Headers.Authorization=new("Bearer",token);
+        request.Content=new ByteArrayContent(Body());
+        request.Content.Headers.ContentType=new("application/json");
+        using var response=await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Accepted,response.StatusCode);
+        Assert.True(host.TryRead(out var accepted));
+        Assert.Equal(EvidenceKind.Reported,accepted!.Evidence.Kind);
+        Assert.False(response.Headers.Contains("Server"));
+        Assert.Equal("no-store",response.Headers.CacheControl!.ToString());
+    }
 }
