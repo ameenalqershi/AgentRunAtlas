@@ -5,7 +5,7 @@ namespace AgentRunAtlas.Security;
 
 public readonly record struct SourceFileIdentity(ulong Inode,uint DeviceMajor,uint DeviceMinor);
 
-/// <summary>Linux handle-relative, no-follow, same-mount regular-file opening. Unsupported
+/// <summary>Handle-relative, no-follow local regular-file opening on Linux and NTFS Windows. Unsupported
 /// kernels/platforms fail closed; no path-based fallback. The caller authorizes the root,
 /// pins it once, and tracks source identity across reads.</summary>
 public sealed class PinnedSourceRoot : IDisposable
@@ -16,15 +16,22 @@ public sealed class PinnedSourceRoot : IDisposable
     private const ulong NoXdev = 1, NoMagicLinks = 2, NoSymlinks = 4, Beneath = 8;
     private const int AtEmptyPath = 0x1000;
     private const uint StatxBasicStats = 0x7ff;
-    private readonly SafeFileHandle root;
+    private readonly SafeFileHandle? root;
+    private readonly WindowsPinnedRoot? windows;
+    private bool disposed;
     private readonly object gate = new();
 
     public PinnedSourceRoot(string authorizedRoot)
     {
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
-            throw new PlatformNotSupportedException("Handle-relative source opening is not qualified on this platform.");
         if (!Path.IsPathFullyQualified(authorizedRoot) || authorizedRoot.Contains('\0'))
             throw new ArgumentException("An authorized absolute root is required.");
+        if (OperatingSystem.IsWindows())
+        {
+            windows=new WindowsPinnedRoot(authorizedRoot);
+            return;
+        }
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+            throw new PlatformNotSupportedException("Handle-relative source opening is not qualified on this platform.");
         root = Open(AtFdcwd, authorizedRoot, OPath | ODirectory | OCloexec, NoMagicLinks | NoSymlinks);
     }
 
@@ -38,9 +45,10 @@ public sealed class PinnedSourceRoot : IDisposable
             throw new UnauthorizedAccessException("Source path rejected.");
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(root.IsClosed, this);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if(windows is not null) return windows.OpenRead(segments);
             // First acquire an O_PATH handle, so a special device or FIFO is never opened for I/O.
-            using var candidate = Open(root.DangerousGetHandle().ToInt32(), relativePath,
+            using var candidate = Open(root!.DangerousGetHandle().ToInt32(), relativePath,
                 OPath | OCloexec, Beneath | NoXdev | NoMagicLinks | NoSymlinks);
             var identity = Identify(candidate);
             // Reopen the already pinned inode via procfs, never the original mutable name.
@@ -77,7 +85,7 @@ public sealed class PinnedSourceRoot : IDisposable
         return new(BitConverter.ToUInt64(data,32),BitConverter.ToUInt32(data,136),BitConverter.ToUInt32(data,140));
     }
 
-    public void Dispose() { lock (gate) root.Dispose(); }
+    public void Dispose() { lock (gate) { if(disposed) return; disposed=true; root?.Dispose(); windows?.Dispose(); } }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct OpenHow { public ulong Flags; public ulong Mode; public ulong Resolve; }
