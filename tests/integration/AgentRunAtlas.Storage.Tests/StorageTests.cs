@@ -403,4 +403,42 @@ public sealed class StorageTests : IDisposable
         }
         Assert.Throws<InvalidDataException>(()=>store.ReadCommittedPage(scope,0,10));
     }
+
+    [Theory]
+    [InlineData("DELETE FROM events;")]
+    [InlineData("DELETE FROM ranges;")]
+    [InlineData("UPDATE batches SET fingerprint=x'01';")]
+    [InlineData("UPDATE events SET payload=zeroblob(1048576);")]
+    [InlineData("UPDATE cursors SET position=0;")]
+    public void MatchingReplayMustNotAcknowledgeCorruptDurableRows(string mutation)
+    {
+        var store=new SqliteEventStore(Db);
+        var value=Event(0);
+        Commit(store,scope,0,10,[value]);
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText=mutation;
+            cmd.ExecuteNonQuery();
+        }
+        Assert.Throws<InvalidDataException>(()=>Commit(store,scope,0,10,[value]));
+    }
+
+    [Fact]
+    public void ReceiptBoundaryMustMatchCoverageBoundary()
+    {
+        var store=new SqliteEventStore(Db);
+        Commit(store,scope,0,10,[Event(0)]);
+        Commit(store,scope,10,20,[Event(10)]);
+        Assert.True(store.VerifyCoverage(scope));
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="UPDATE batches SET end=5 WHERE start=0; UPDATE batches SET start=5 WHERE start=10;";
+            cmd.ExecuteNonQuery();
+        }
+        Assert.False(store.VerifyCoverage(scope));
+    }
 }

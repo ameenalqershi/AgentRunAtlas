@@ -243,14 +243,16 @@ public sealed class SqliteEventStore
                 SELECT start,end,kind,lag(end,1,0) OVER (ORDER BY start) AS prior
                 FROM ranges WHERE scope=$s
             ), receipts AS (
-                SELECT start,end,lag(end,1,0) OVER (ORDER BY start) AS prior
+                SELECT start,end,length(fingerprint) AS fingerprint_size,lag(end,1,0) OVER (ORDER BY start) AS prior
                 FROM batches WHERE scope=$s
             )
             SELECT
                 coalesce((SELECT max(end) FROM ordered),0)=$p
                 AND coalesce((SELECT max(end) FROM receipts),0)=$p
                 AND NOT EXISTS(SELECT 1 FROM ordered WHERE start<>prior OR end<=start OR kind<1 OR kind>7)
-                AND NOT EXISTS(SELECT 1 FROM receipts WHERE start<>prior OR end<=start)
+                AND NOT EXISTS(SELECT 1 FROM receipts WHERE start<>prior OR end<=start OR fingerprint_size<>32
+                    OR NOT EXISTS(SELECT 1 FROM ordered r WHERE r.start=receipts.start)
+                    OR NOT EXISTS(SELECT 1 FROM ordered r WHERE r.end=receipts.end))
                 AND NOT EXISTS(
                     SELECT 1 FROM ordered r
                     LEFT JOIN events e ON e.scope=$s AND e.position=r.start
@@ -317,11 +319,18 @@ public sealed class SqliteEventStore
         using var db = Open();
         using var tx = db.BeginTransaction(deferred: false);
         var cursor = ReadCheckpoint(db, tx, key);
-        using (var lookup = Command(db, tx, "SELECT fingerprint FROM batches WHERE scope=$s AND start=$a AND end=$b;",
+        using (var lookup = Command(db, tx, "SELECT CASE WHEN length(fingerprint)=32 THEN fingerprint ELSE x'' END FROM batches WHERE scope=$s AND start=$a AND end=$b;",
                    ("$s",key),("$a",expectedCursor),("$b",nextCursor)))
         {
             if (lookup.ExecuteScalar() is byte[] stored)
-                return new(CryptographicOperations.FixedTimeEquals(stored, fingerprint) ? CommitStatus.Replayed : CommitStatus.ConflictingReplay, cursor.Offset,cursor.DiscardingOversizedRecord);
+            {
+                if(stored.Length!=32) throw new InvalidDataException("Invalid batch receipt fingerprint.");
+                if(!CryptographicOperations.FixedTimeEquals(stored,fingerprint))
+                    return new(CommitStatus.ConflictingReplay,cursor.Offset,cursor.DiscardingOversizedRecord);
+                if(cursor.Offset<nextCursor || !VerifyReplayRows(db,tx,scope,ranges,rows))
+                    throw new InvalidDataException("Batch receipt does not match durable rows.");
+                return new(CommitStatus.Replayed,cursor.Offset,cursor.DiscardingOversizedRecord);
+            }
         }
         if (cursor != expected) return new(CommitStatus.StaleCursor, cursor.Offset,cursor.DiscardingOversizedRecord);
         foreach (var (value, payload) in rows)
@@ -365,6 +374,43 @@ public sealed class SqliteEventStore
         tx.Commit();
         commitProbe?.Invoke(true);
         return new(CommitStatus.Committed,nextCursor,next.DiscardingOversizedRecord);
+    }
+
+    // Recheck the bounded replay range against the receipt's claimed contents, ignoring
+    // ingestion time only as in the original idempotency fingerprint. No silent repair.
+    private static bool VerifyReplayRows(SqliteConnection db,SqliteTransaction tx,SourceScope scope,
+        SourceRange[] ranges,List<(AgentEvent Event,byte[] Payload)> expectedRows)
+    {
+        using var cmd=Command(db,tx,"""
+            SELECT r.start,r.end,r.kind,e.event_key,e.session_id,e.payload
+            FROM ranges r LEFT JOIN events e ON e.scope=r.scope AND e.position=r.start
+            WHERE r.scope=$s AND r.start >= $a AND r.start < $b ORDER BY r.start;
+            """,("$s",scope.Key),("$a",ranges[0].Start),("$b",ranges[^1].End));
+        using var reader=cmd.ExecuteReader();
+        int ri=0,ei=0;
+        while(reader.Read())
+        {
+            if(ri>=ranges.Length) return false;
+            var range=ranges[ri++];
+            if(reader.GetInt64(0)!=range.Start || reader.GetInt64(1)!=range.End || reader.GetInt32(2)!=(int)range.Kind)
+                return false;
+            if(range.Kind!=RangeKind.Event)
+            {
+                if(!reader.IsDBNull(3)) return false;
+                continue;
+            }
+            if(ei>=expectedRows.Count || reader.IsDBNull(3) || reader.IsDBNull(4) || reader.IsDBNull(5) ||
+                reader.GetBytes(5,0,null,0,0)>EventJson.MaxBytes) return false;
+            var expected=expectedRows[ei++].Event;
+            var normalized=EventNormalizer.Read((byte[])reader.GetValue(5));
+            if(!normalized.Accepted || normalized.Event is not { } actual || !scope.Contains(actual.Key) ||
+                actual.Key.DedupeKey!=reader.GetString(3) || actual.Key.Session.SessionId.ToString()!=reader.GetString(4))
+                return false;
+            var a=EventJson.Serialize(EventNormalizer.ToContract(actual) with { IngestedAt=DateTimeOffset.UnixEpoch });
+            var b=EventJson.Serialize(EventNormalizer.ToContract(expected) with { IngestedAt=DateTimeOffset.UnixEpoch });
+            if(!a.AsSpan().SequenceEqual(b)) return false;
+        }
+        return ri==ranges.Length && ei==expectedRows.Count;
     }
 
     private static void WriteWorkObservation(SqliteConnection db,SqliteTransaction tx,string key,string session,AgentEvent value)
