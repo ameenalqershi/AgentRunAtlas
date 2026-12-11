@@ -76,5 +76,35 @@ public sealed class NativeSourceTests : IDisposable
         Assert.Equal("old",reader.ReadToEnd());
     }
 
+    [Fact]
+    [Trait("Platform","WindowsJunction")]
+    public void WindowsPinnedRootRejectsJunctionAndHardLink()
+    {
+        var allowed=Path.Combine(root,"allowed");
+        var outside=Path.Combine(root,"outside");
+        Directory.CreateDirectory(allowed);
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(allowed,"log"),"inside");
+        File.WriteAllText(Path.Combine(outside,"secret"),"outside");
+        using var pinned=new PinnedSourceRoot(allowed);
+        var opened=pinned.OpenReadWithIdentity("log");
+        using(var file=opened.Stream)
+        using(var reader=new StreamReader(file)) Assert.Equal("inside",reader.ReadToEnd());
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("../outside/secret"));
+        var link=Path.Combine(allowed,"alias");
+        using(var p=Process.Start(new ProcessStartInfo("cmd.exe",$"/d /c mklink /J \"{link}\" \"{outside}\""){UseShellExecute=false})!)
+        { p.WaitForExit(); Assert.Equal(0,p.ExitCode); }
+        try { Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("alias/secret")); }
+        finally { Directory.Delete(link); }
+        var hard=Path.Combine(allowed,"hard");
+        using(var p=Process.Start(new ProcessStartInfo("cmd.exe",$"/d /c mklink /H \"{hard}\" \"{Path.Combine(outside,"secret")}\""){UseShellExecute=false})!)
+        { p.WaitForExit(); Assert.Equal(0,p.ExitCode); }
+        Assert.Throws<UnauthorizedAccessException>(()=>pinned.OpenRead("hard"));
+        File.Move(Path.Combine(allowed,"log"),Path.Combine(allowed,"old"));
+        File.WriteAllText(Path.Combine(allowed,"log"),"replacement");
+        var replacement=pinned.OpenReadWithIdentity("log");
+        using(replacement.Stream) Assert.NotEqual(opened.Identity,replacement.Identity);
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }
