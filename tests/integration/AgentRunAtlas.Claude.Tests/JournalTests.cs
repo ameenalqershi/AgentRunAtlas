@@ -62,6 +62,10 @@ public sealed class JournalTests:IDisposable
         Assert.NotEqual(0,child.ExitCode);Assert.Equal(timing,File.ReadAllText(marker));
         using var j=Open();
         Assert.Equal(timing=="before"?start:end,j.Cursor);
+        var recoveredPage=j.ReadCommitted(start);
+        if(timing=="before")Assert.Empty(recoveredPage.Records);
+        else Assert.Equal(new[]{ClaudeEffectKind.ToolCompleted,ClaudeEffectKind.TaskReported},
+            Assert.Single(recoveredPage.Records).Result.Effects.Select(e=>e.Kind));
         var result=j.Append(start,end,row);
         Assert.Equal(timing=="before"?JournalStatus.Committed:JournalStatus.Replayed,result.Status);
         Assert.Equal(new[]{ClaudeEffectKind.ToolCompleted,ClaudeEffectKind.TaskReported},result.Result!.Effects.Select(x=>x.Kind));
@@ -379,6 +383,66 @@ public sealed class JournalTests:IDisposable
         Assert.Equal(JournalStatus.Committed,j.AppendGap(start,start+32,ClaudeGapKind.InvalidJson).Status);
     }
 
+    [Fact]
+    public void CommittedPagesPinHistoryAndRecoverMultipleEffectsWithoutTranscript()
+    {
+        long start=Seed();var row=JournalCrash.Finish(root);long end=start+row.Length+1;
+        using(var writer=Open())Assert.Equal(JournalStatus.Committed,writer.Append(start,end,row).Status);
+        using var reader=Open();
+        var first=reader.ReadCommitted(0,1);
+        Assert.Equal(end,first.HighWatermark);Assert.Equal(start,first.NextOffset);
+        Assert.Equal(ClaudeEffectKind.ToolStarted,Assert.Single(Assert.Single(first.Records).Result.Effects).Kind);
+        using(var writer=Open())Assert.Equal(JournalStatus.Committed,writer.AppendGap(end,end+8,ClaudeGapKind.InvalidJson).Status);
+        var second=reader.ReadCommitted(start,1,first.HighWatermark);
+        Assert.Equal(end,second.NextOffset);Assert.Equal(end,second.HighWatermark);
+        var receipt=Assert.Single(second.Records);
+        Assert.Equal(new[]{ClaudeEffectKind.ToolCompleted,ClaudeEffectKind.TaskReported},receipt.Result.Effects.Select(e=>e.Kind));
+        Assert.Equal(receipt.Result.Effects,Assert.Single(reader.ReadCommitted(start,1,end).Records).Result.Effects);
+        Assert.Empty(reader.ReadCommitted(end,1,end).Records);
+        Assert.Equal(ClaudeEffectKind.SourceGap,Assert.Single(Assert.Single(reader.ReadCommitted(end).Records).Result.Effects).Kind);
+        Assert.Throws<InvalidDataException>(()=>reader.ReadCommitted(start+1));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>reader.ReadCommitted(0,65));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>reader.ReadCommitted(end+9));
+    }
+    [Fact]
+    public void PageRejectsMissingOrModifiedCommittedReceiptsBeforeReturningAnyEffects()
+    {
+        long start=Seed();var row=JournalCrash.Finish(root);long end=start+row.Length+1;
+        using var reader=Open();reader.Append(start,end,row);
+        Execute("UPDATE claude_receipt SET payload=x'7b7d' WHERE start=0");
+        Assert.Throws<InvalidDataException>(()=>reader.ReadCommitted(0));
+        Execute("DELETE FROM claude_receipt WHERE start=0");
+        Assert.Throws<InvalidDataException>(()=>reader.ReadCommitted(0));
+        Assert.Equal(end,reader.Cursor);
+    }
+    [Fact]
+    public void PageIsolationAndWrongKeyFailClosed()
+    {
+        long start=Seed();
+        var foreign=new SessionKey(JournalCrash.Scope.DeviceId,new(Guid.NewGuid()),AgentProvider.ClaudeCode,JournalCrash.Scope.SessionId);
+        using var j=new ClaudeJournal(Db,foreign,JournalCrash.Generation,JournalCrash.Provider,root,JournalCrash.Key);
+        Assert.Empty(j.ReadCommitted(0).Records);
+        j.AppendGap(0,8,ClaudeGapKind.InvalidJson);
+        using var original=Open();
+        Assert.Equal(start,original.ReadCommitted(0).HighWatermark);
+        using var wrong=new ClaudeJournal(Db,JournalCrash.Scope,JournalCrash.Generation,JournalCrash.Provider,root,new byte[32]);
+        Assert.Throws<UnauthorizedAccessException>(()=>wrong.ReadCommitted(0));
+    }
+    [Fact]
+    public async Task ConcurrentReaderPinsACompletePrefixWhileAnotherJournalCommits()
+    {
+        using var reader=Open();using var writer=Open();
+        for(int i=0;i<70;i++)Assert.Equal(JournalStatus.Committed,writer.AppendGap(i*8,i*8+8,ClaudeGapKind.EmptyRecord).Status);
+        var first=reader.ReadCommitted(0,64);
+        Assert.Equal(560,first.HighWatermark);Assert.Equal(512,first.NextOffset);
+        Assert.Equal(64,first.Records.Count);
+        await Task.Run(()=>{for(int i=70;i<90;i++)Assert.Equal(JournalStatus.Committed,writer.AppendGap(i*8,i*8+8,ClaudeGapKind.InvalidJson).Status);});
+        var tail=reader.ReadCommitted(first.NextOffset,64,first.HighWatermark);
+        Assert.Equal(560,tail.NextOffset);Assert.Equal(6,tail.Records.Count);
+        Assert.Equal(Enumerable.Range(0,70).Select(i=>(long)i*8),first.Records.Concat(tail.Records).Select(r=>r.Start));
+        Assert.Equal(70,first.Records.Concat(tail.Records).SelectMany(r=>r.Result.Effects).Select(e=>e.Id).Distinct().Count());
+        Assert.Equal(20,reader.ReadCommitted(560,64).Records.Count);
+    }
     private void Execute(string sql)
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Db,Pooling=false}.ToString());

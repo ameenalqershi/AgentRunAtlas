@@ -9,6 +9,8 @@ namespace AgentRunAtlas.Providers.Claude;
 public enum JournalStatus { Committed, Replayed, Conflict, Capacity }
 public enum ClaudeGapKind { EmptyRecord, InvalidJson, InvalidEncoding, OversizedRecord }
 public sealed record ClaudeCheckpoint(long Offset,bool DiscardingOversizedRecord);
+public sealed record ClaudeReceipt(long Start,long End,ClaudeRowResult Result);
+public sealed record ClaudeReceiptPage(long HighWatermark,long NextOffset,IReadOnlyList<ClaudeReceipt> Records);
 public sealed record ClaudeCommit(JournalStatus Status,long Cursor,ClaudeRowResult? Result);
 
 /// <summary>Provider-local durable candidate journal, not the shared EVT-01 event store.
@@ -64,6 +66,7 @@ public sealed class ClaudeJournal : IDisposable
             using var alter=Command(db,migration,"ALTER TABLE claude_cursor ADD COLUMN discarding INTEGER NOT NULL DEFAULT 0 CHECK(discarding IN (0,1))");
             alter.ExecuteNonQuery();
         }
+        using(var index=Command(db,migration,"CREATE INDEX IF NOT EXISTS claude_receipt_end ON claude_receipt(scope,end)"))index.ExecuteNonQuery();
         migration.Commit();
     }
     public AtlasId Generation=>generation;
@@ -77,6 +80,65 @@ public sealed class ClaudeJournal : IDisposable
             return new(current.Position,current.Discarding);
         }
     }
+    /// <summary>Read committed metadata only, without needing the original transcript.
+    /// The caller must durably apply each entire receipt and retain its byte offset.
+    /// Repeated reads are allowed; this is not an exactly-once delivery guarantee.
+    /// </summary>
+    public ClaudeReceiptPage ReadCommitted(long offset,int limit=32,long? through=null)
+    {
+        if(offset<0||limit is <1 or >64||through<offset)throw new ArgumentOutOfRangeException();
+        lock(gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed,this);
+            using var db=Open();using var tx=db.BeginTransaction(deferred:true);
+            var current=Load(db,tx);
+            long high=through??current.Position;
+            if(high>current.Position||offset>high)throw new ArgumentOutOfRangeException(nameof(through));
+            // A supplied checkpoint must end at a real authenticated receipt.
+            VerifyBoundary(db,tx,offset);
+            if(high!=offset)VerifyBoundary(db,tx,high);
+            var records=new List<ClaudeReceipt>();
+            long next=offset;long bytes=0;bool byteLimit=false;
+            using var command=Command(db,tx,"SELECT start,end,length(digest),length(payload),length(mac),digest,payload,mac FROM claude_receipt WHERE scope=$s AND start >= $a AND start < $b ORDER BY start LIMIT $l",
+                ("$s",scope),("$a",offset),("$b",high),("$l",limit));
+            using var r=command.ExecuteReader();
+            while(r.Read())
+            {
+                long start=r.GetInt64(0),end=r.GetInt64(1),length=r.GetInt64(3);
+                if(start!=next||end<=start||end>high)throw new InvalidDataException("Receipt coverage broken.");
+                if(length is <1 or >MaxPayload)throw new InvalidDataException("Receipt budget exceeded.");
+                if(bytes+length>MaxPayload){byteLimit=true;break;}
+                records.Add(ReadReceipt(r));
+                bytes+=length;next=end;
+            }
+            if(next<high&&records.Count<limit&&!byteLimit)
+                throw new InvalidDataException("Receipt coverage broken.");
+            return new(high,next,records.AsReadOnly());
+        }
+    }
+    private void VerifyBoundary(SqliteConnection db,SqliteTransaction tx,long offset)
+    {
+        if(offset==0)return;
+        using var command=Command(db,tx,"SELECT start,end,length(digest),length(payload),length(mac),digest,payload,mac FROM claude_receipt WHERE scope=$s AND end=$e LIMIT 2",("$s",scope),("$e",offset));
+        using var r=command.ExecuteReader();
+        if(!r.Read())throw new InvalidDataException("Receipt boundary missing.");
+        _=ReadReceipt(r);
+        if(r.Read())throw new InvalidDataException("Ambiguous receipt boundary.");
+    }
+    private ClaudeReceipt ReadReceipt(SqliteDataReader r)
+    {
+        long start=r.GetInt64(0),end=r.GetInt64(1);
+        if(start<0||end<=start||r.GetInt64(2)!=32||r.GetInt64(3) is <1 or >MaxPayload||r.GetInt64(4)!=32)
+            throw new InvalidDataException("Receipt bounds invalid.");
+        var digest=(byte[])r.GetValue(5);var payload=(byte[])r.GetValue(6);
+        Authenticate((byte[])r.GetValue(7),Tag("receipt",start,end,digest,payload));
+        var result=JsonSerializer.Deserialize<ClaudeRowResult>(payload)??throw new InvalidDataException("Receipt missing.");
+        if(!Enum.IsDefined(result.Status)||result.Status==RowStatus.Capacity||result.Effects is null||
+            result.Effects.Any(e=>e is null||e.Id is null||!Enum.IsDefined(e.Kind)))
+            throw new InvalidDataException("Receipt effects invalid.");
+        return new(start,end,result);
+    }
+
     public ClaudeCommit Append(long start,long end,ReadOnlyMemory<byte> row)
     {
         if(start<0||end<=start||row.Length>ClaudeAdapter.MaxRowBytes||
