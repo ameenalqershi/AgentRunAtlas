@@ -1,0 +1,29 @@
+name: Foundation validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Restore locked dependencies
+        run: dotnet restore tooling/AgentRunAtlas.FoundationValidator/AgentRunAtlas.FoundationValidator.csproj --locked-mode
+      - name: Build validator
+        run: dotnet build tooling/AgentRunAtlas.FoundationValidator/AgentRunAtlas.FoundationValidator.csproj -c Release --no-restore
+      - name: Validate foundation and negative fixtures
+        run: dotnet run --project tooling/AgentRunAtlas.FoundationValidator/AgentRunAtlas.FoundationValidator.csproj -c Release --no-build -- --self-test .
