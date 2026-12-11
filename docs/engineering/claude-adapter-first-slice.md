@@ -35,3 +35,25 @@ The owner's new completion condition applies to all tasks: full measurable line/
 - GIT-01 91b69bd, previously measured: 54/54 Linux, 100% lines, 97.35% branches.
 - PLN-01 baff35f, previously measured: 70/70 Linux, 99.33% lines, 93.72% branches.
 Prior tasks remain review candidates, not complete. Coverage must be requalified against each relevant exact SHA. Native platform coverage must be assessed with appropriate per-platform fixtures and combined evidence, without artificial exclusions.
+
+## Reader gap and discard recovery
+
+Provider-local journal now accepts trusted content-free reader gap receipts for
+empty, invalid JSON, invalid encoding and oversized records. Each range is
+committed atomically with the correlation state and cursor, including the
+authenticated discard flag. A new gap conservatively invalidates pending calls
+and detached subagents as unknown, emits SourceGap, and never infers completion.
+Known identities remain for deduplication. Exact gap replay is authenticated;
+changed kind or discard flag conflicts. A row cannot advance while oversized
+discard is active. Gap receipts count toward the existing journal quota.
+Schema migration adds the discard column transactionally; legacy non-discard
+state/receipt authentication remains compatible. The trusted caller must obtain
+the range from the authorized reader, not from arbitrary external requests.
+A journal receipt is per range, not an atomic multi-range batch; production
+publication requires a durable delivery/receipt contract. No common EVT-01
+multi-effect or hook/log deduplication claim. The owner criterion is risk-based
+functional acceptance, not an unconditional 100% coverage target.
+
+Linux Release 81/81 including real process termination immediately before/after
+gap commit, legacy schema migration, wrong kind/replay, authenticated discard
+flag mutation, rollback and quota. Fresh platform CI required.

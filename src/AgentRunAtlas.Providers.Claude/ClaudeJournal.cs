@@ -7,6 +7,8 @@ using Microsoft.Data.Sqlite;
 namespace AgentRunAtlas.Providers.Claude;
 
 public enum JournalStatus { Committed, Replayed, Conflict, Capacity }
+public enum ClaudeGapKind { EmptyRecord, InvalidJson, InvalidEncoding, OversizedRecord }
+public sealed record ClaudeCheckpoint(long Offset,bool DiscardingOversizedRecord);
 public sealed record ClaudeCommit(JournalStatus Status,long Cursor,ClaudeRowResult? Result);
 
 /// <summary>Provider-local durable candidate journal, not the shared EVT-01 event store.
@@ -44,7 +46,8 @@ public sealed class ClaudeJournal : IDisposable
         scope=$"{session.DeviceId}|{session.ProjectId}|{session.SessionId}|{generation}";
         binding=Convert.ToHexString(HMACSHA256.HashData(macKey,Encoding.UTF8.GetBytes(scope+"|"+providerSession.ToString("D")+"|"+root)));
         connection=new SqliteConnectionStringBuilder{DataSource=database,Pooling=false,DefaultTimeout=5}.ToString();
-        using var db=Open();using var schema=db.CreateCommand();
+        using var db=Open();using var migration=db.BeginTransaction(deferred:false);
+        using var schema=db.CreateCommand();schema.Transaction=migration;
         schema.CommandText="""
             CREATE TABLE IF NOT EXISTS claude_cursor(scope TEXT PRIMARY KEY,binding TEXT NOT NULL,
                 position INTEGER NOT NULL,records INTEGER NOT NULL,state BLOB NOT NULL,mac BLOB NOT NULL);
@@ -52,22 +55,51 @@ public sealed class ClaudeJournal : IDisposable
                 digest BLOB NOT NULL,payload BLOB NOT NULL,mac BLOB NOT NULL,PRIMARY KEY(scope,start));
             """;
         schema.ExecuteNonQuery();
+        bool hasDiscard=false;
+        using(var columns=Command(db,migration,"PRAGMA table_info(claude_cursor)"))
+        using(var rows=columns.ExecuteReader())
+            while(rows.Read())if(rows.GetString(1)=="discarding")hasDiscard=true;
+        if(!hasDiscard)
+        {
+            using var alter=Command(db,migration,"ALTER TABLE claude_cursor ADD COLUMN discarding INTEGER NOT NULL DEFAULT 0 CHECK(discarding IN (0,1))");
+            alter.ExecuteNonQuery();
+        }
+        migration.Commit();
     }
-    public long Cursor
-    {
-        get {lock(gate){ObjectDisposedException.ThrowIf(disposed,this);using var db=Open();return Load(db,null).Position;}}
-    }
-    public ClaudeCommit Append(long start,long end,ReadOnlyMemory<byte> row)
+    public AtlasId Generation=>generation;
+    public long Cursor=>ReadCheckpoint().Offset;
+    public ClaudeCheckpoint ReadCheckpoint()
     {
         lock(gate)
         {
             ObjectDisposedException.ThrowIf(disposed,this);
-            if(start<0||end<=start||row.Length>ClaudeAdapter.MaxRowBytes||
-                end-start-row.Length is not (1 or 2)||row.Span.Contains((byte)10))
-                throw new ArgumentException("Complete LF/CRLF-framed row required.");
+            using var db=Open();var current=Load(db,null);
+            return new(current.Position,current.Discarding);
+        }
+    }
+    public ClaudeCommit Append(long start,long end,ReadOnlyMemory<byte> row)
+    {
+        if(start<0||end<=start||row.Length>ClaudeAdapter.MaxRowBytes||
+            end-start-row.Length is not (1 or 2)||row.Span.Contains((byte)10))
+            throw new ArgumentException("Complete LF/CRLF-framed row required.");
+        return AppendCore(start,end,row,null,false);
+    }
+    /// <summary>Trusted reader receipt only, never a client-supplied skip or fabricated event.</summary>
+    public ClaudeCommit AppendGap(long start,long end,ClaudeGapKind kind,bool discardingOversizedRecord=false)
+    {
+        if(start<0||end<=start||end-start>16*1024*1024||!Enum.IsDefined(kind)||
+            (discardingOversizedRecord&&kind!=ClaudeGapKind.OversizedRecord))
+            throw new ArgumentException("Invalid reader gap.");
+        return AppendCore(start,end,ReadOnlyMemory<byte>.Empty,kind,discardingOversizedRecord);
+    }
+    private ClaudeCommit AppendCore(long start,long end,ReadOnlyMemory<byte> row,ClaudeGapKind? gap,bool discarding)
+    {
+        lock(gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed,this);
             using var db=Open();using var tx=db.BeginTransaction(deferred:false);
             var current=Load(db,tx);
-            var digest=HMACSHA256.HashData(macKey,row.Span);
+            var digest=gap is { } kind ? Tag("reader-gap-"+kind+(discarding?"-discard":"-complete"),start,end,[],[]) : HMACSHA256.HashData(macKey,row.Span);
             if(start<current.Position)
             {
                 using var read=Command(db,tx,"SELECT end,digest,length(payload),payload,mac FROM claude_receipt WHERE scope=$s AND start=$a",
@@ -81,11 +113,11 @@ public sealed class ClaudeJournal : IDisposable
                 return new(JournalStatus.Replayed,current.Position,JsonSerializer.Deserialize<ClaudeRowResult>(payload)
                     ??throw new InvalidDataException("Receipt missing."));
             }
-            if(start!=current.Position)return new(JournalStatus.Conflict,current.Position,null);
+            if(start!=current.Position || (current.Discarding && gap!=ClaudeGapKind.OversizedRecord))return new(JournalStatus.Conflict,current.Position,null);
             if(current.Records>=recordBudget)return new(JournalStatus.Capacity,current.Position,null);
             using var adapter=new ClaudeAdapter(session,generation,providerSession,root,ownerKey);
             if(current.State is not null)adapter.RestoreState(current.State);
-            var result=adapter.Read(row);
+            var result=gap is { } rejected ? adapter.InvalidateGap(start,end,rejected) : adapter.Read(row);
             if(result.Status==RowStatus.Capacity)return new(JournalStatus.Capacity,current.Position,result);
             var state=adapter.CaptureState();
             var effects=JsonSerializer.SerializeToUtf8Bytes(result);
@@ -95,18 +127,18 @@ public sealed class ClaudeJournal : IDisposable
                 ("$s",scope),("$a",start),("$b",end),("$d",digest),("$p",effects),("$m",Tag("receipt",start,end,digest,effects))))
                 receipt.ExecuteNonQuery();
             using(var save=Command(db,tx,"""
-                INSERT INTO claude_cursor VALUES($s,$b,$p,$n,$v,$m)
-                ON CONFLICT(scope) DO UPDATE SET position=excluded.position,records=excluded.records,state=excluded.state,mac=excluded.mac
-                """,("$s",scope),("$b",binding),("$p",end),("$n",count),("$v",state),("$m",Tag("state",end,count,[],state))))
+                INSERT INTO claude_cursor(scope,binding,position,records,state,mac,discarding) VALUES($s,$b,$p,$n,$v,$m,$d)
+                ON CONFLICT(scope) DO UPDATE SET position=excluded.position,records=excluded.records,state=excluded.state,mac=excluded.mac,discarding=excluded.discarding
+                """,("$s",scope),("$b",binding),("$p",end),("$n",count),("$v",state),("$m",Tag(discarding?"state-discard":"state",end,count,[],state)),("$d",discarding?1:0)))
                 save.ExecuteNonQuery();
             commitProbe?.Invoke(false);tx.Commit();commitProbe?.Invoke(true);
             return new(JournalStatus.Committed,end,result);
         }
     }
-    private sealed record Checkpoint(long Position,int Records,byte[]? State);
+    private sealed record Checkpoint(long Position,int Records,byte[]? State,bool Discarding=false);
     private Checkpoint Load(SqliteConnection db,SqliteTransaction? tx)
     {
-        using var cmd=Command(db,tx,"SELECT binding,position,records,length(state),state,mac FROM claude_cursor WHERE scope=$s",("$s",scope));
+        using var cmd=Command(db,tx,"SELECT binding,position,records,length(state),state,mac,discarding FROM claude_cursor WHERE scope=$s",("$s",scope));
         using var r=cmd.ExecuteReader();
         if(!r.Read())return new(0,0,null);
         if(r.GetString(0)!=binding)throw new UnauthorizedAccessException("Journal scope/key mismatch.");
@@ -114,8 +146,10 @@ public sealed class ClaudeJournal : IDisposable
         if(offset<=0||records is <1 or >MaxRecords||r.GetInt64(3) is <1 or >MaxPayload)
             throw new InvalidDataException("Checkpoint bounds invalid.");
         var state=(byte[])r.GetValue(4);
-        Authenticate((byte[])r.GetValue(5),Tag("state",offset,records,[],state));
-        return new(offset,records,state);
+        int discard=r.GetInt32(6);
+        if(discard is not (0 or 1))throw new InvalidDataException("Discard state invalid.");
+        Authenticate((byte[])r.GetValue(5),Tag(discard==1?"state-discard":"state",offset,records,[],state));
+        return new(offset,records,state,discard==1);
     }
     private byte[] Tag(string kind,long start,long end,byte[] digest,byte[] payload)
     {

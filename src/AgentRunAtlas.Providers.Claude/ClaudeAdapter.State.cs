@@ -20,6 +20,25 @@ public sealed partial class ClaudeAdapter
                     x.Value.Task,x.Value.ProposedTask?.Value,x.Value.PartialTodo)).ToArray(),turnActive));
         }
     }
+    // A rejected source range may hide a result or turn boundary. Do not
+    // continue asserting active work, nor infer completion from missing bytes.
+    internal ClaudeRowResult InvalidateGap(long start,long end,ClaudeGapKind kind)
+    {
+        lock(gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed,this);
+            var effects=new List<ClaudeEffect>();
+            var range=FormattableString.Invariant($"{start}|{end}|{kind}");
+            void Emit(ClaudeEffectKind effect,AtlasId? call=null)
+                =>effects.Add(new(Id("gap-effect",range+"|"+effects.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    effect,null,call));
+            foreach(var call in pending.Keys.OrderBy(x=>x.Value))Emit(ClaudeEffectKind.ToolUnknown,call);
+            foreach(var call in detached.OrderBy(x=>x.Value))Emit(ClaudeEffectKind.SubagentUnknown,call);
+            pending.Clear();detached.Clear();turnActive=false;
+            Emit(ClaudeEffectKind.SourceGap);
+            return new(RowStatus.Rejected,effects,"source-gap-"+kind);
+        }
+    }
     internal void RestoreState(byte[] bytes)
     {
         lock(gate)

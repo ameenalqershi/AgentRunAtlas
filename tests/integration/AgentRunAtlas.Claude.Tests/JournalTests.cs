@@ -20,7 +20,7 @@ internal static class JournalCrash
         JsonSerializer.SerializeToUtf8Bytes(new{type,sessionId=Provider,uuid=id,cwd=root,message=new{content},toolUseResult=result,timestamp="2026-01-01T00:00:00Z"});
     public static int Main(string[] args)
     {
-        if(args.Length!=5||args[0]!="journal-crash")return 2;
+        if(args.Length!=5||args[0] is not ("journal-crash" or "gap-crash"))return 2;
         using var journal=new ClaudeJournal(args[1],Scope,Generation,Provider,args[2],Key,committed=>
         {
             if(committed!=(args[3]=="after"))return;
@@ -28,7 +28,8 @@ internal static class JournalCrash
             Process.GetCurrentProcess().Kill();
         });
         var row=Finish(args[2]);var start=Start(args[2]).Length+1;
-        journal.Append(start,start+row.Length+1,row);
+        if(args[0]=="gap-crash")journal.AppendGap(start,start+32,ClaudeGapKind.OversizedRecord,true);
+        else journal.Append(start,start+row.Length+1,row);
         return 3;
     }
 }
@@ -296,6 +297,88 @@ public sealed class JournalTests:IDisposable
         }
         using var j=Open();Assert.Throws<InvalidDataException>(()=>j.Append(0,end,JournalCrash.Start(root)));
     }
+    [Fact]
+    public void LegacyCheckpointMigrationAndGapInvalidateOnlyKnownWork()
+    {
+        long start=Seed();
+        // Restore the exact legacy table shape; prior receipt and state MAC are unchanged.
+        Execute("ALTER TABLE claude_cursor DROP COLUMN discarding");
+        using var j=Open();
+        Assert.Equal(new ClaudeCheckpoint(start,false),j.ReadCheckpoint());
+        var gap=j.AppendGap(start,start+32,ClaudeGapKind.InvalidJson);
+        Assert.Equal(JournalStatus.Committed,gap.Status);
+        Assert.Equal(new[]{ClaudeEffectKind.ToolUnknown,ClaudeEffectKind.SourceGap},gap.Result!.Effects.Select(x=>x.Kind));
+        Assert.All(gap.Result.Effects,e=>Assert.Null(e.At));
+        var replay=j.AppendGap(start,start+32,ClaudeGapKind.InvalidJson);
+        Assert.Equal(JournalStatus.Replayed,replay.Status);
+        Assert.Equal(gap.Result.Effects,replay.Result!.Effects);
+        Assert.Equal(JournalStatus.Conflict,j.AppendGap(start,start+32,ClaudeGapKind.InvalidEncoding).Status);
+        var finish=JournalCrash.Finish(root);
+        var after=j.Append(start+32,start+33+finish.Length,finish);
+        Assert.Equal(JournalStatus.Committed,after.Status);
+        Assert.DoesNotContain(after.Result!.Effects,e=>e.Kind is ClaudeEffectKind.ToolCompleted or ClaudeEffectKind.TaskReported);
+    }
+    [Fact]
+    public void OversizedContinuationIsAuthenticatedAndCannotBeSkipped()
+    {
+        long start=Seed();long next=start+64;
+        using(var j=Open())
+        {
+            Assert.Equal(JournalStatus.Committed,j.AppendGap(start,next,ClaudeGapKind.OversizedRecord,true).Status);
+            Assert.Equal(new ClaudeCheckpoint(next,true),j.ReadCheckpoint());
+        }
+        using(var j=Open())
+        {
+            Assert.Equal(new ClaudeCheckpoint(next,true),j.ReadCheckpoint());
+            var row=JournalCrash.Finish(root);
+            Assert.Equal(JournalStatus.Conflict,j.Append(next,next+row.Length+1,row).Status);
+            Assert.Equal(JournalStatus.Conflict,j.AppendGap(next,next+8,ClaudeGapKind.InvalidJson).Status);
+            Assert.Equal(JournalStatus.Conflict,j.AppendGap(start,next,ClaudeGapKind.OversizedRecord,false).Status);
+            Assert.Equal(JournalStatus.Committed,j.AppendGap(next,next+12,ClaudeGapKind.OversizedRecord).Status);
+            Assert.Equal(new ClaudeCheckpoint(next+12,false),j.ReadCheckpoint());
+            Assert.Equal(JournalStatus.Committed,j.Append(next+12,next+13+row.Length,row).Status);
+        }
+        Execute("UPDATE claude_cursor SET discarding=1");
+        using var tampered=Open();
+        Assert.Throws<InvalidDataException>(()=>tampered.ReadCheckpoint());
+    }
+    [Theory]
+    [InlineData("before")]
+    [InlineData("after")]
+    public async Task ActualProcessKillDuringGapCommitPreservesDiscardAndReceipt(string timing)
+    {
+        long start=Seed();long end=start+32;
+        var marker=Path.Combine(root,"gap-marker");
+        using var child=Process.Start(new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH")??"dotnet")
+        {UseShellExecute=false,ArgumentList={typeof(JournalCrash).Assembly.Location,"gap-crash",Db,root,timing,marker}})!;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try{await child.WaitForExitAsync(timeout.Token);}finally{if(!child.HasExited)child.Kill(true);}
+        Assert.NotEqual(0,child.ExitCode);Assert.Equal(timing,File.ReadAllText(marker));
+        using var j=Open();
+        Assert.Equal(timing=="before"?new ClaudeCheckpoint(start,false):new ClaudeCheckpoint(end,true),j.ReadCheckpoint());
+        var result=j.AppendGap(start,end,ClaudeGapKind.OversizedRecord,true);
+        Assert.Equal(timing=="before"?JournalStatus.Committed:JournalStatus.Replayed,result.Status);
+        Assert.Equal(new[]{ClaudeEffectKind.ToolUnknown,ClaudeEffectKind.SourceGap},result.Result!.Effects.Select(e=>e.Kind));
+        Assert.Equal(new ClaudeCheckpoint(end,true),j.ReadCheckpoint());
+    }
+    [Fact]
+    public void GapWriteFailureAndCapacityDoNotAdvanceCursor()
+    {
+        long start=Seed();
+        using var j=Open();
+        Execute("CREATE TRIGGER fail_gap BEFORE UPDATE ON claude_cursor BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+        Assert.Throws<SqliteException>(()=>j.AppendGap(start,start+32,ClaudeGapKind.InvalidJson));
+        Assert.Equal(new ClaudeCheckpoint(start,false),j.ReadCheckpoint());
+        Execute("DROP TRIGGER fail_gap");
+        using(var limited=new ClaudeJournal(Db,JournalCrash.Scope,JournalCrash.Generation,JournalCrash.Provider,root,JournalCrash.Key,recordBudget:1))
+            Assert.Equal(JournalStatus.Capacity,limited.AppendGap(start,start+32,ClaudeGapKind.InvalidJson).Status);
+        Assert.Equal(start,j.Cursor);
+        Assert.Throws<ArgumentException>(()=>j.AppendGap(start,start+32,ClaudeGapKind.InvalidJson,true));
+        Assert.Throws<ArgumentException>(()=>j.AppendGap(start+1,start,ClaudeGapKind.InvalidJson));
+        Assert.Throws<ArgumentException>(()=>j.AppendGap(start,start+32,(ClaudeGapKind)99));
+        Assert.Equal(JournalStatus.Committed,j.AppendGap(start,start+32,ClaudeGapKind.InvalidJson).Status);
+    }
+
     private void Execute(string sql)
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Db,Pooling=false}.ToString());
