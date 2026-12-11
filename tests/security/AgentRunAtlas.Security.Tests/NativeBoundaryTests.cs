@@ -6,6 +6,15 @@ public sealed class NativeBoundaryTests:IDisposable
 {
     private readonly string root=Directory.CreateTempSubdirectory("ara-native-boundary-").FullName;
     [Fact]
+    public void DarwinVersionFlagsPreserveConstrainedOpenAndNoFollow()
+    {
+        Assert.Equal(0x0820,MacPinnedRoot.MetadataFlags(false));
+        Assert.Equal(0x2820,MacPinnedRoot.MetadataFlags(true));
+        Assert.Equal(0x21021004,MacPinnedRoot.ReadFlags(false));
+        Assert.Equal(0x21023004,MacPinnedRoot.ReadFlags(true));
+    }
+
+    [Fact]
     public void UnsupportedArchitectureAndVersionCannotEnterNativeOpen()
     {
         PinnedSourceRoot.RequireLinuxSupport(true,Architecture.X64);
