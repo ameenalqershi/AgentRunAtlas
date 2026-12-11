@@ -27,6 +27,7 @@ internal static class ProcessFixture
         {
             string sha=mode=="protocol-sha256"?new string('a',64):new string('a',40);
             string root=Directory.GetCurrentDirectory();
+            if(mode=="protocol-environment" && Environment.GetEnvironmentVariable("GIT_ATLAS_SYNTHETIC_PROBE") is not null)return 9;
             string Next(string counter)
             {
                 string path="fixture-"+counter;
@@ -92,6 +93,9 @@ internal static class ProcessFixture
             {
                 _=Console.In.ReadToEnd();
                 if(mode=="protocol-historyerror") return 7;
+                if(mode=="protocol-whitespacehistory"){Console.WriteLine("   ");return 0;}
+                if(mode=="protocol-manyparents"){Console.WriteLine(string.Join(" ",Enumerable.Repeat(sha,130)));return 0;}
+                if(mode=="protocol-manyhistory"){for(int i=0;i<4;i++)Console.WriteLine(i.ToString("x40"));return 0;}
                 Console.WriteLine(mode=="protocol-badhistory"?"invalid":mode=="protocol-cycle"?sha+" "+sha:sha);
             }
             else return 8;

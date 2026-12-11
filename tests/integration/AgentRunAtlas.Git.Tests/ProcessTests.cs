@@ -77,6 +77,8 @@ public sealed class ProcessTests:IDisposable
     [InlineData("badshallow","shallow state")]
     [InlineData("historyerror","History unavailable")]
     [InlineData("badhistory","history")]
+    [InlineData("whitespacehistory","history")]
+    [InlineData("manyparents","history")]
     [InlineData("cycle","history graph")]
     [InlineData("refrace","Refs/worktrees changed")]
     [InlineData("headrace","HEAD changed")]
@@ -118,6 +120,29 @@ public sealed class ProcessTests:IDisposable
         Assert.Equal(new string('a',64),observed.Head);
         Assert.Single(observed.History.Commits);
         Assert.Equal(observed.Head,observed.History.Commits[0].Sha);
+    }
+
+    [Fact]
+    public async Task HistoryProviderCannotExceedRequestedLookahead()
+    {
+        File.WriteAllText(Path.Combine(root,"fixture-mode"),"protocol-manyhistory");
+        var error=await Assert.ThrowsAsync<GitDiscoveryException>(()=>new ReadOnlyGit(executable,historyLimit:1).DiscoverAsync(root,Guid.NewGuid(),new byte[32]));
+        Assert.Contains("history",error.Message);
+    }
+    [Fact]
+    public async Task InheritedGitEnvironmentIsRemovedBeforeLaunchingChild()
+    {
+        const string variable="GIT_ATLAS_SYNTHETIC_PROBE";
+        var previous=Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            Environment.SetEnvironmentVariable(variable,"fixture");
+            File.WriteAllText(Path.Combine(root,"fixture-mode"),"protocol-environment");
+            var observed=await new ReadOnlyGit(executable).DiscoverAsync(root,Guid.NewGuid(),new byte[32]);
+            Assert.Equal("trunk",observed.Branch);
+            Assert.Equal("fixture",Environment.GetEnvironmentVariable(variable));
+        }
+        finally {Environment.SetEnvironmentVariable(variable,previous);}
     }
 
     private void AssertTerminated()
