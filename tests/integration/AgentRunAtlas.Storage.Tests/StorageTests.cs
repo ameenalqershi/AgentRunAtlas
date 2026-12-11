@@ -365,4 +365,42 @@ public sealed class StorageTests : IDisposable
             Assert.Single(store.GetRanges(scope,0,10));
         }
     }
+
+    [Theory]
+    [InlineData("DELETE FROM ranges WHERE start=10;")]
+    [InlineData("UPDATE ranges SET kind=3 WHERE start=0;")]
+    [InlineData("DELETE FROM batches WHERE start=0;")]
+    [InlineData("UPDATE cursors SET position=50;")]
+    [InlineData("UPDATE events SET position=12 WHERE position=0;")]
+    public void CoverageReconciliationDetectsCorruption(string mutation)
+    {
+        var store=new SqliteEventStore(Db);
+        store.Commit(scope,new(0),new(20),[Event(0)],[new(0,10,RangeKind.Event),new(10,20,RangeKind.InvalidJson)]);
+        Assert.True(store.VerifyCoverage(scope));
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText=mutation;
+            cmd.ExecuteNonQuery();
+        }
+        Assert.False(store.VerifyCoverage(scope));
+        var other=new SourceScope(scope.DeviceId,scope.ProjectId,scope.Provider,new(Guid.NewGuid()));
+        Assert.True(store.VerifyCoverage(other));
+    }
+
+    [Fact]
+    public void CommittedFeedRejectsOversizedCorruptPayload()
+    {
+        var store=new SqliteEventStore(Db);
+        Commit(store,scope,0,10,[Event(0)]);
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="UPDATE events SET payload=zeroblob(1048576);";
+            cmd.ExecuteNonQuery();
+        }
+        Assert.Throws<InvalidDataException>(()=>store.ReadCommittedPage(scope,0,10));
+    }
 }
