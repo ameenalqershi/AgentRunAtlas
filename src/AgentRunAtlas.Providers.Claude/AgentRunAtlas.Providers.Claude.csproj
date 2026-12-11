@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" /><InternalsVisibleTo Include="AgentRunAtlas.Claude.Tests" /></ItemGroup>
+</Project>
