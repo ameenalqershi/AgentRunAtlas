@@ -1,0 +1,2 @@
+# Security policy
+No released version is currently supported. Do not publish exploitable details, credentials, private logs or personal data in public issues. Use the repository's private vulnerability reporting feature if enabled; otherwise request a private reporting channel from the owner without posting exploit details. Include affected version, impact, reproduction with synthetic data and mitigation ideas. No disclosure timeline is promised.
