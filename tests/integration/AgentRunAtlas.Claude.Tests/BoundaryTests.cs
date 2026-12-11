@@ -216,5 +216,16 @@ public sealed class BoundaryTests:IDisposable
             "<task-notification><tool-use-id>agent</tool-use-id><status>completed</status></task-notification>")).Effects).Kind);
     }
 
+
+    [Fact]
+    public void AuthorizedFilesystemRootDoesNotRequireAnExtraSeparator()
+    {
+        // Synthetic row only: no filesystem-root enumeration or file reads.
+        var volume=Path.GetPathRoot(root)!;
+        using var a=new ClaudeAdapter(scope,source,provider,volume,key);
+        Assert.Equal(RowStatus.Accepted,a.Read(Row("user","fixture",cwd:volume)).Status);
+        Assert.Equal(RowStatus.Accepted,a.Read(Row("user","fixture",cwd:root)).Status);
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }
