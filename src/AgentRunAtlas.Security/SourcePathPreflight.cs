@@ -34,7 +34,7 @@ public static class SourcePathPreflight
         }
     }
 
-    private static bool InvalidSegment(string s)
+    internal static bool InvalidSegment(string s)
         => s.Length is 0 or > 255 || s is "." or ".." || s.EndsWith('.') || s.EndsWith(' ') ||
            s.Any(c => char.IsControl(c) || c is '\\' or ':' or '<' or '>' or '"' or '|' or '?' or '*') ||
            IsDeviceName(s);
