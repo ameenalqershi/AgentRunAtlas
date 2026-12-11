@@ -24,7 +24,10 @@ discovery; they cannot be inferred reliably from a supplied stream and its size.
 Defaults: maximum record 64 KiB (including optional CR, excluding LF), maximum
 scanned bytes per batch 1 MiB, at most 256 complete/rejected lines, 16 KiB I/O buffer.
 Configuration caps are enforced, including a batch budget larger than one record.
-There is no background queue or full-file load. A batch holds at most its scanned
+There is no background queue or full-file load. Read and line buffers are pooled
+and cleared on return, including cancellation and rejection paths. Logical limits
+use the configured sizes, not the pool's potentially larger rental capacity.
+A batch holds at most its scanned
 bytes as transient adapter input, plus bounded buffers and content-free receipts.
 
 UTF-8 is parsed only after LF. Partial lines, including split UTF-8 characters, leave
@@ -71,15 +74,22 @@ flowchart LR
 ## Evidence and remaining integration
 
 Reproduce with the solution restore/build/test commands in [event contract](event-contract.md).
-The initial increment passes 60 total xUnit cases. Reader tests cover UTF-8/CRLF byte
+The reader increment passes 69 total xUnit cases. Reader tests cover UTF-8/CRLF byte
 offsets, partial append, missing LF, invalid records, duplicate JSON keys, bounded
 rejections, read-ahead, byte limits, oversized-record recovery, supplied same-size
-generation changes, truncation, cancellation, failed commit replay and pending commit.
+generation changes, actual same-size path replacement, truncation during reading,
+early EOF, cancellation during reading/commit, failed commit replay and pending
+commit. A dense 10,000-record fixture verifies contiguous offsets without loss or
+duplication under small byte/record budgets. Appends are deferred to the next snapshot.
 
 The large-file test creates a **sparse synthetic 1 GiB file**, reads all byte ranges,
 retains two valid records, accounts for the oversized middle range and records the
 managed-memory high-water delta in the TRX output. The test enforces a 64 MiB delta
 bound; this is not process RSS, dense-log throughput or a production benchmark.
+CI uploads per-platform TRX files with the tested head SHA in each artifact name.
+An initial Ubuntu run exceeded the bound because each batch allocated fresh arrays;
+pooled buffers fix that allocation pressure without relaxing the threshold. After
+the change, a local run measured 1,725,384 bytes of peak managed-memory growth.
 No fixture includes real prompts, credentials or private paths.
 
 Remaining: platform-specific stable source identity/authorization and race handling
