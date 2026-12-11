@@ -11,13 +11,13 @@ namespace AgentRunAtlas.Security;
 public sealed class LocalMetadataEndpoint
 {
     private readonly LocalRequestPolicy policy;
-    private readonly ScopedGrant grant;
+    private readonly SourceAccessGrant grant;
     private readonly AtlasId device, project, generation;
     private readonly AgentProvider provider;
     private readonly TimeProvider clock;
     private readonly Channel<AgentEvent> queue;
     private readonly SemaphoreSlim readers = new(8,8);
-    public LocalMetadataEndpoint(int port, ScopedGrant grant, AtlasId device, AtlasId project,
+    public LocalMetadataEndpoint(int port, SourceAccessGrant grant, AtlasId device, AtlasId project,
         AgentProvider provider, AtlasId generation, int capacity, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(grant);
@@ -48,7 +48,7 @@ public sealed class LocalMetadataEndpoint
         if (!HttpMethods.IsPost(request.Method)) { context.Response.StatusCode = 405; return; }
         if (headers.Authorization.Count != 1 ||
             !headers.Authorization.ToString().StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase) ||
-            !grant.Allows(headers.Authorization.ToString()[7..],project.ToString(),LocalCapability.IngestMetadata,clock.GetUtcNow()))
+            !grant.Allows(headers.Authorization.ToString()[7..],device,project,provider,generation,clock.GetUtcNow()))
         { context.Response.StatusCode = 401; return; }
         if (!string.Equals(request.ContentType,"application/json",StringComparison.OrdinalIgnoreCase))
         { context.Response.StatusCode = 415; return; }
@@ -74,7 +74,7 @@ public sealed class LocalMetadataEndpoint
             if (scope.DeviceId != device || scope.ProjectId != project || scope.Provider != provider || value.Key.SourceId != generation)
             { context.Response.StatusCode = 403; return; }
             // Authorization is rechecked after an untrusted slow body read.
-            if (!grant.Allows(headers.Authorization.ToString()[7..],project.ToString(),LocalCapability.IngestMetadata,clock.GetUtcNow()))
+            if (!grant.Allows(headers.Authorization.ToString()[7..],device,project,provider,generation,clock.GetUtcNow()))
             { context.Response.StatusCode = 401; return; }
             // 202 acknowledges admission only, never durable persistence.
             context.Response.StatusCode = queue.Writer.TryWrite(value) ? 202 : 429;

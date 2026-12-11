@@ -3,6 +3,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AgentRunAtlas.Security;
 
+public readonly record struct SourceFileIdentity(ulong Inode,uint DeviceMajor,uint DeviceMinor);
+
 /// <summary>Linux handle-relative, no-follow, same-mount regular-file opening. Unsupported
 /// kernels/platforms fail closed; no path-based fallback. The caller authorizes the root,
 /// pins it once, and tracks source identity across reads.</summary>
@@ -26,7 +28,9 @@ public sealed class PinnedSourceRoot : IDisposable
         root = Open(AtFdcwd, authorizedRoot, OPath | ODirectory | OCloexec, NoMagicLinks | NoSymlinks);
     }
 
-    public FileStream OpenRead(string relativePath)
+    public FileStream OpenRead(string relativePath) => OpenReadWithIdentity(relativePath).Stream;
+
+    public (FileStream Stream,SourceFileIdentity Identity) OpenReadWithIdentity(string relativePath)
     {
         ArgumentNullException.ThrowIfNull(relativePath);
         var segments = relativePath.Split('/');
@@ -46,7 +50,7 @@ public sealed class PinnedSourceRoot : IDisposable
             try
             {
                 if (Identify(readable) != identity) throw new UnauthorizedAccessException("Source identity changed.");
-                return new FileStream(readable, FileAccess.Read);
+                return (new FileStream(readable, FileAccess.Read),identity);
             }
             catch { readable.Dispose(); throw; }
         }
@@ -60,7 +64,7 @@ public sealed class PinnedSourceRoot : IDisposable
         return new SafeFileHandle((IntPtr)fd, true);
     }
 
-    private static (ulong Inode, uint Major, uint Minor) Identify(SafeFileHandle file)
+    private static SourceFileIdentity Identify(SafeFileHandle file)
     {
         var data = new byte[256];
         if (Statx(file.DangerousGetHandle().ToInt32(), "", AtEmptyPath, StatxBasicStats, data) != 0)
@@ -70,7 +74,7 @@ public sealed class PinnedSourceRoot : IDisposable
         var mode = BitConverter.ToUInt16(data,28);
         if ((mask & 0x105) != 0x105 || (mode & 0xf000) != 0x8000 || links != 1)
             throw new UnauthorizedAccessException("Only single-link regular files are accepted.");
-        return (BitConverter.ToUInt64(data,32),BitConverter.ToUInt32(data,136),BitConverter.ToUInt32(data,140));
+        return new(BitConverter.ToUInt64(data,32),BitConverter.ToUInt32(data,136),BitConverter.ToUInt32(data,140));
     }
 
     public void Dispose() { lock (gate) root.Dispose(); }

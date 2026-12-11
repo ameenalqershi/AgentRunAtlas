@@ -25,3 +25,8 @@ On Windows use filter Platform!=UnixSymlinks; the Unix symlink fixture is delibe
 - Linux local: 43 passed (Windows junction fixture filtered). Platform CI selects actual applicable fixtures explicitly. Real Kestrel loopback tests and synthetic hostile metadata included. No product release or independent security sign-off claimed.
 
 Remaining gates: macOS/Windows safe-open implementation and race qualification, owner-only grant issuance and registry, production source/HTTP composition, integration with durable event receipt/replay and FS-01/UI security, independent review. No merge before prerequisite acceptance.
+
+## Source capability and file identity hardening
+The admission endpoint now requires SourceAccessGrant, which binds the token to exact device, project, provider and generation, rather than merely a project. A grant accidentally wired to an endpoint for a different source fails closed before reading its body. The pinned Linux open operation also returns the identity of the actual read handle (device/inode); rename and replacement are covered by real filesystem tests. This is not a durable generation algorithm: inode reuse across closed handles, truncation, authorization revocation, and per-source lease coordination remain MON-01 responsibilities.
+
+Linux 45 security cases passed locally. On macOS/Windows the secure native open continues to fail closed; Windows junction preflight is not equivalent to safe native opening. The production host and source provisioning are not yet accepted. Independent review remains required.

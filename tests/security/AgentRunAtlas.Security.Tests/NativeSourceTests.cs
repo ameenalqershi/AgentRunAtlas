@@ -55,5 +55,26 @@ public sealed class NativeSourceTests : IDisposable
         finally { Directory.Delete(link); }
     }
 
+    [Fact]
+    [Trait("Platform","LinuxNative")]
+    public void ReplacementChangesPinnedFileIdentity()
+    {
+        var file=Path.Combine(root,"log");
+        File.WriteAllText(file,"old");
+        using var pinned=new PinnedSourceRoot(root);
+        var first=pinned.OpenReadWithIdentity("log");
+        using var old=first.Stream;
+        File.Move(file,Path.Combine(root,"archived"));
+        File.WriteAllText(file,"new");
+        var second=pinned.OpenReadWithIdentity("log");
+        using var replacement=second.Stream;
+        Assert.NotEqual(first.Identity,second.Identity);
+        var renamed=pinned.OpenReadWithIdentity("archived");
+        using var archived=renamed.Stream;
+        Assert.Equal(first.Identity,renamed.Identity);
+        using var reader=new StreamReader(old);
+        Assert.Equal("old",reader.ReadToEnd());
+    }
+
     public void Dispose()=>Directory.Delete(root,true);
 }
