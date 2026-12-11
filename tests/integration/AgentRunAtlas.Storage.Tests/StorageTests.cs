@@ -539,4 +539,46 @@ public sealed class StorageTests : IDisposable
         }
         Assert.Throws<InvalidDataException>(()=>Commit(store,scope,0,10,[original]));
     }
+    [Fact]
+    public void ActualEnumerationIsBoundedEvenIfCountIsStale()
+    {
+        var store=new SqliteEventStore(Db);
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),
+            new ChangedList<AgentEvent>(0,Enumerable.Repeat(Event(0),1025)),[new(0,1,RangeKind.Event)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),[],
+            new ChangedList<SourceRange>(1,Enumerable.Repeat(new SourceRange(0,1,RangeKind.InvalidJson),4097))));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(1),[],
+            new ChangedList<SourceRange>(1,[])));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
+    private sealed class ChangedList<T>(int count,IEnumerable<T> values):IReadOnlyList<T>
+    {
+        public int Count=>count;
+        public T this[int index]=>values.ElementAt(index);
+        public IEnumerator<T> GetEnumerator()=>values.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator();
+    }
+    [Fact]
+    public void OwnerMetadataQuotaDoesNotChangeCursorOrHideExistingEvents()
+    {
+        var value=Event(0);
+        var store=new SqliteEventStore(Db,maxEventBytes:32);
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,10,[value]));
+        Assert.Equal(0,store.GetCursor(scope));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SqliteEventStore(Db,maxEventBytes:0));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SqliteEventStore(Db,maxEventBytes:16385));
+        Assert.Equal(CommitStatus.Committed,Commit(new SqliteEventStore(Db),scope,0,10,[value]).Status);
+        Assert.Single(store.ReadCommittedPage(scope,0,10).Records);
+    }
+    [Fact]
+    public void NonLifecycleEventWithRunDoesNotProduceWorkObservation()
+    {
+        var sk=new SessionKey(scope.DeviceId,scope.ProjectId,scope.Provider,session);
+        var run=new RunKey(sk,new(Guid.NewGuid()));
+        var value=new AgentEvent(SchemaVersion.Current,new(sk,scope.Generation,0),EventKind.Unknown,
+            new(DateTimeOffset.UnixEpoch,DateTimeOffset.UnixEpoch,SourceTimeKind.HostObserved),new(EvidenceKind.Reported),run:run);
+        var store=new SqliteEventStore(Db);
+        Assert.Equal(CommitStatus.Committed,Commit(store,scope,0,10,[value]).Status);
+        Assert.Null(store.GetWorkObservation(scope,run));
+    }
 }
