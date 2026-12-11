@@ -1,0 +1,100 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace AgentRunAtlas.Security;
+
+/// <summary>Darwin 15.4+ kernel-constrained read-only opening. No legacy path-walk fallback.
+/// Root is owner-approved and must not contain symlink components. A pre-open metadata
+/// check and post-open identity/type check prevent returning an unexpected handle.
+/// Privileged mutation of device nodes or mount configuration is outside this trust boundary.</summary>
+internal sealed class MacPinnedRoot : IDisposable
+{
+    // Darwin fcntl.h; not Linux flag values.
+    private const int NoFollowAny=0x20000000, Beneath=0x1000, Unique=0x2000;
+    private const int Cloexec=0x01000000, DirectoryOnly=0x00100000, Nonblock=4, NoCtty=0x20000;
+    private const int AtCwd=-2, AtNoFollow=0x20|0x0800|0x2000;
+    private const ushort TypeMask=0xf000, Regular=0x8000, DirectoryType=0x4000;
+    private readonly SafeFileHandle root;
+    private readonly uint device;
+
+    public MacPinnedRoot(string path)
+    {
+        if(!OperatingSystem.IsMacOSVersionAtLeast(15,4) ||
+           RuntimeInformation.ProcessArchitecture is not (Architecture.Arm64 or Architecture.X64))
+            throw new PlatformNotSupportedException("Darwin kernel confinement requires macOS 15.4 or newer.");
+        root=Open(AtCwd,path,DirectoryOnly|NoFollowAny|Cloexec);
+        try
+        {
+            var info=Inspect(root);
+            if((info.Mode&TypeMask)!=DirectoryType) throw Denied();
+            device=info.Device;
+        }
+        catch { root.Dispose(); throw; }
+    }
+
+    public (FileStream Stream, SourceFileIdentity Identity) OpenRead(string relative)
+    {
+        var dir=root.DangerousGetHandle().ToInt32();
+        // Metadata lookup is not an authorization; confinement applies to the actual open.
+        // The trusted root excludes device creation by privileged local actors.
+        var before=StatAt(dir,relative);
+        CheckRegular(before);
+        var leaf=Open(dir,relative,NoFollowAny|Beneath|Unique|Nonblock|NoCtty|Cloexec);
+        try
+        {
+            var after=Inspect(leaf);
+            CheckRegular(after);
+            if(before.Inode!=after.Inode || before.Device!=after.Device) throw Denied();
+            return (new FileStream(leaf,FileAccess.Read),new(after.Inode,after.Device,0));
+        }
+        catch { leaf.Dispose(); throw; }
+    }
+
+    private void CheckRegular(FileInfoNative info)
+    {
+        if((info.Mode&TypeMask)!=Regular || info.Links!=1 || info.Device!=device) throw Denied();
+    }
+
+    private static SafeFileHandle Open(int dir,string path,int flags)
+    {
+        int fd=OpenAt(dir,path,flags);
+        if(fd<0) throw Denied();
+        return new SafeFileHandle((IntPtr)fd,true);
+    }
+
+    private static FileInfoNative StatAt(int dir,string path)
+    {
+        var bytes=new byte[256];
+        var result=RuntimeInformation.ProcessArchitecture==Architecture.X64
+            ? Fstatat64(dir,path,bytes,AtNoFollow) : Fstatat(dir,path,bytes,AtNoFollow);
+        if(result!=0) throw Denied();
+        return Parse(bytes);
+    }
+
+    private static FileInfoNative Inspect(SafeFileHandle handle)
+    {
+        var bytes=new byte[256];
+        var fd=handle.DangerousGetHandle().ToInt32();
+        var result=RuntimeInformation.ProcessArchitecture==Architecture.X64 ? Fstat64(fd,bytes) : Fstat(fd,bytes);
+        if(result!=0) throw Denied();
+        return Parse(bytes);
+    }
+
+    // Darwin 64-bit inode stat ABI, first four fields, identical on x64 and arm64.
+    private static FileInfoNative Parse(byte[] data) => new(BitConverter.ToUInt32(data,0),
+        BitConverter.ToUInt16(data,4),BitConverter.ToUInt16(data,6),BitConverter.ToUInt64(data,8));
+    private readonly record struct FileInfoNative(uint Device,ushort Mode,ushort Links,ulong Inode);
+    private static UnauthorizedAccessException Denied()=>new("Darwin source open rejected.");
+    public void Dispose()=>root.Dispose();
+
+    [DllImport("libSystem.B.dylib",EntryPoint="openat",SetLastError=true)]
+    private static extern int OpenAt(int dir,[MarshalAs(UnmanagedType.LPUTF8Str)] string path,int flags);
+    [DllImport("libSystem.B.dylib",EntryPoint="fstat",SetLastError=true)]
+    private static extern int Fstat(int fd,[Out] byte[] data);
+    [DllImport("libSystem.B.dylib",EntryPoint="fstat$INODE64",SetLastError=true)]
+    private static extern int Fstat64(int fd,[Out] byte[] data);
+    [DllImport("libSystem.B.dylib",EntryPoint="fstatat",SetLastError=true)]
+    private static extern int Fstatat(int dir,[MarshalAs(UnmanagedType.LPUTF8Str)] string path,[Out] byte[] data,int flags);
+    [DllImport("libSystem.B.dylib",EntryPoint="fstatat$INODE64",SetLastError=true)]
+    private static extern int Fstatat64(int dir,[MarshalAs(UnmanagedType.LPUTF8Str)] string path,[Out] byte[] data,int flags);
+}
