@@ -69,6 +69,8 @@ public sealed class SqliteEventStore
             schema.ExecuteNonQuery();
         }
         else if (value != 2) throw new InvalidOperationException("Unsupported storage schema.");
+        using (var index = Command(db,tx,"CREATE UNIQUE INDEX IF NOT EXISTS events_source_position ON events(scope,position);"))
+            index.ExecuteNonQuery();
         tx.Commit();
     }
 
@@ -115,6 +117,73 @@ public sealed class SqliteEventStore
         using var cmd=Command(db,null,"SELECT kind,occurred_ticks,position,evidence FROM session_observations WHERE scope=$s AND session_id=$i;",("$s",scope.Key),("$i",session.ToString()));
         using var reader=cmd.ExecuteReader();
         return reader.Read() ? new(reader.GetString(0),new DateTimeOffset(reader.GetInt64(1),TimeSpan.Zero),reader.GetInt64(2),reader.GetString(3)) : null;
+    }
+
+    /// <summary>Consistent, bounded, committed-only pull feed. Authorization is a caller responsibility.
+    /// The next offset includes rejected ranges; never infer durable progress from HTTP admission.</summary>
+    public CommittedPage ReadCommittedPage(SourceScope scope, long from, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if(from<0 || limit is <1 or >1024) throw new ArgumentOutOfRangeException(nameof(limit));
+        using var db=Open();
+        using var tx=db.BeginTransaction(deferred:true);
+        var checkpoint=ReadCheckpoint(db,tx,scope.Key);
+        if(from>checkpoint.Offset) throw new ArgumentException("Offset exceeds committed checkpoint.");
+        var result=new List<CommittedRange>();
+        var position=from;
+        using(var cmd=Command(db,tx,"""
+            SELECT r.start,r.end,r.kind,e.event_key,e.session_id,e.payload FROM ranges r
+            LEFT JOIN events e ON e.scope=r.scope AND e.position=r.start
+            WHERE r.scope=$s AND r.start >= $a AND r.start < $b
+            ORDER BY r.start LIMIT $n;
+            """,("$s",scope.Key),("$a",from),("$b",checkpoint.Offset),("$n",limit)))
+        using(var reader=cmd.ExecuteReader())
+        {
+            while(reader.Read())
+            {
+                var range=new SourceRange(reader.GetInt64(0),reader.GetInt64(1),(RangeKind)reader.GetInt32(2));
+                if(range.Start!=position || range.End<=position || range.End>checkpoint.Offset || !Enum.IsDefined(range.Kind))
+                    throw new InvalidDataException("Committed coverage is inconsistent or offset is not a boundary.");
+                AgentEvent? value=null;
+                if(range.Kind==RangeKind.Event)
+                {
+                    if(reader.IsDBNull(3) || reader.IsDBNull(4) || reader.IsDBNull(5))
+                        throw new InvalidDataException("Committed event is missing.");
+                    var payload=(byte[])reader.GetValue(5);
+                    var normalized=EventNormalizer.Read(payload);
+                    value=normalized.Event;
+                    if(!normalized.Accepted || value is null || !scope.Contains(value.Key) ||
+                       value.Key.Position!=range.Start || value.Key.DedupeKey!=reader.GetString(3) ||
+                       value.Key.Session.SessionId.ToString()!=reader.GetString(4))
+                        throw new InvalidDataException("Committed event identity or payload is inconsistent.");
+                }
+                else if(!reader.IsDBNull(3)) throw new InvalidDataException("Rejected range contains an event.");
+                result.Add(new(range,value));
+                position=range.End;
+            }
+        }
+        if(result.Count<limit && position!=checkpoint.Offset)
+            throw new InvalidDataException("Committed coverage has a gap.");
+        tx.Commit();
+        return new(checkpoint,position,result.AsReadOnly());
+    }
+
+    /// <summary>Maintenance-only count reconciliation; fails closed rather than silently repairing evidence.</summary>
+    public bool VerifySessionCounts(SourceScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        using var db=Open();
+        using var tx=db.BeginTransaction(deferred:true);
+        using var cmd=Command(db,tx,"""
+            WITH actual AS (SELECT session_id,count(*) AS event_count FROM events WHERE scope=$s GROUP BY session_id),
+            saved AS (SELECT session_id,event_count FROM session_counts WHERE scope=$s),
+            missing AS (SELECT * FROM actual EXCEPT SELECT * FROM saved),
+            extra AS (SELECT * FROM saved EXCEPT SELECT * FROM actual)
+            SELECT NOT EXISTS(SELECT 1 FROM missing UNION ALL SELECT 1 FROM extra);
+            """,("$s",scope.Key));
+        var valid=Convert.ToInt64(cmd.ExecuteScalar())==1;
+        tx.Commit();
+        return valid;
     }
 
     public CommitResult Commit(SourceScope scope, SourceCheckpoint expected, SourceCheckpoint next,

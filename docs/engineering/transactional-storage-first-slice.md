@@ -49,3 +49,9 @@ A source-generation-scoped latest explicit session observation is projected atom
 SQLite quota tests set max_page_count to 32 and assert actual SQLITE_FULL (13), then reopen and retry. This is real SQLite allocation failure, not a physically full disk. Separate child process fixtures kill the process immediately before or after the actual commit; marker proves the targeted checkpoint was reached, reopening proves cursor, range and projection all rolled back or persisted. It is not a machine power-loss test. Internal commit probe is used solely by the test assembly. Dedicated storage tests: 13 passed locally.
 
 Pending: integration with stable MON-02 commit port and provider normalization, durable notification consumer/API-01, consolidated run/turn projection and retention policies, production DB directory authorization, cross-platform CI and independent acceptance. Never acknowledge 202 HTTP admission as durable storage. No change to MON-02 branch, files or card.
+
+## Committed pull feed and maintenance reconciliation
+
+ReadCommittedPage returns a consistent source-scoped committed watermark and bounded ordered ranges with validated normalized events. Rejections advance the consumer offset without exposing payloads. Uncommitted data remains invisible; malformed persisted identities, gaps and missing event rows fail closed. VerifySessionCounts checks the persisted count projection against committed rows and reports inconsistency without silently changing evidence. A unique scope/position index supports the feed. API-01 remains responsible for authorized delivery (REST/SignalR), subscription and client checkpoints. This is a pull feed, not a running publisher.
+
+15 Linux integration cases pass, including a reader accessing the previous snapshot inside the pre-commit probe, pagination, project isolation, rejection receipts and deliberate corruption detection. The full independent review and production provider integration gates remain open.
