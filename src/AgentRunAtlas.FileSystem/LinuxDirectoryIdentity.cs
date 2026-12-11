@@ -21,7 +21,8 @@ internal sealed class LinuxDirectoryIdentity : IDisposable
         catch { root.Dispose(); throw; }
     }
     internal string RootIdentity=>FormattableString.Invariant($"linux-root:{expected.Major}:{expected.Minor}:{expected.Inode}");
-    internal static bool Supported=>OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
+    internal static bool Supported=>Supports(OperatingSystem.IsLinux(),RuntimeInformation.ProcessArchitecture);
+    internal static bool Supports(bool linux,Architecture architecture)=>linux && architecture is Architecture.X64 or Architecture.Arm64;
     internal SafeFileHandle PinDirectory(string relative)
     {
         return Open(root.DangerousGetHandle().ToInt32(),relative.Length==0?".":relative,
@@ -35,7 +36,11 @@ internal sealed class LinuxDirectoryIdentity : IDisposable
     internal static Identity Identify(SafeFileHandle fd)
     {
         var data=new byte[256];
-        if(Statx(fd.DangerousGetHandle().ToInt32(),"",0x1000,0x7ff,data)!=0 ||
+        return ParseDirectory(Statx(fd.DangerousGetHandle().ToInt32(),"",0x1000,0x7ff,data),data);
+    }
+    internal static Identity ParseDirectory(int result,byte[] data)
+    {
+        if(result!=0 ||
             (BitConverter.ToUInt32(data,0)&0x101)!=0x101 ||
             (BitConverter.ToUInt16(data,28)&0xf000)!=0x4000)
             throw new UnauthorizedAccessException("Directory identity unavailable.");
@@ -44,7 +49,11 @@ internal sealed class LinuxDirectoryIdentity : IDisposable
     internal static (bool Directory,FileStamp? File) ReadEntry(SafeFileHandle parent,string name)
     {
         var data=new byte[256];
-        if(Statx(parent.DangerousGetHandle().ToInt32(),name,0x100,0x7ff|0x800,data)!=0)
+        return ParseEntry(Statx(parent.DangerousGetHandle().ToInt32(),name,0x100,0x7ff|0x800,data),data);
+    }
+    internal static (bool Directory,FileStamp? File) ParseEntry(int result,byte[] data)
+    {
+        if(result!=0)
             throw new IOException("Entry metadata unavailable.");
         var mask=BitConverter.ToUInt32(data,0);
         if((mask&0x241)!=0x241) throw new IOException("Required metadata unavailable.");

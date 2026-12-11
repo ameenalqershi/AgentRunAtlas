@@ -1,0 +1,55 @@
+using System.Runtime.InteropServices;
+namespace AgentRunAtlas.FileSystem.Tests;
+public sealed class NativePolicyTests
+{
+    [Fact]
+    public void UnsupportedPlatformsAndArchitecturesAreExplicit()
+    {
+        Assert.True(LinuxDirectoryIdentity.Supports(true,Architecture.X64));
+        Assert.True(LinuxDirectoryIdentity.Supports(true,Architecture.Arm64));
+        Assert.False(LinuxDirectoryIdentity.Supports(false,Architecture.X64));
+        Assert.False(LinuxDirectoryIdentity.Supports(true,Architecture.X86));
+        PlatformRootIdentity.RequireDarwin(true,Architecture.X64);
+        PlatformRootIdentity.RequireDarwin(true,Architecture.Arm64);
+        Assert.Throws<PlatformNotSupportedException>(()=>PlatformRootIdentity.RequireDarwin(false,Architecture.X64));
+        Assert.Throws<PlatformNotSupportedException>(()=>PlatformRootIdentity.RequireDarwin(true,Architecture.X86));
+    }
+    [Fact]
+    public void LinuxStatxPolicyValidatesMaskTypeAndOptionalBirthTime()
+    {
+        byte[] data=new byte[256];
+        Assert.Throws<UnauthorizedAccessException>(()=>LinuxDirectoryIdentity.ParseDirectory(-1,data));
+        Assert.Throws<UnauthorizedAccessException>(()=>LinuxDirectoryIdentity.ParseDirectory(0,data));
+        Assert.Throws<IOException>(()=>LinuxDirectoryIdentity.ParseEntry(-1,data));
+        Assert.Throws<IOException>(()=>LinuxDirectoryIdentity.ParseEntry(0,data));
+        BitConverter.GetBytes(0x241u|0x100).CopyTo(data,0);
+        BitConverter.GetBytes((ushort)0x4000).CopyTo(data,28);
+        BitConverter.GetBytes(17ul).CopyTo(data,32);
+        Assert.Equal(17ul,LinuxDirectoryIdentity.ParseDirectory(0,data).Inode);
+        Assert.True(LinuxDirectoryIdentity.ParseEntry(0,data).Directory);
+        BitConverter.GetBytes((ushort)0x8000).CopyTo(data,28);
+        Assert.Throws<UnauthorizedAccessException>(()=>LinuxDirectoryIdentity.ParseDirectory(0,data));
+        BitConverter.GetBytes(42L).CopyTo(data,40);
+        var file=LinuxDirectoryIdentity.ParseEntry(0,data).File!;
+        Assert.Equal(42,file.Length);Assert.Equal(0,file.CreationTicks);
+        BitConverter.GetBytes(0x241u|0x800).CopyTo(data,0);
+        BitConverter.GetBytes(2L).CopyTo(data,80);
+        Assert.Equal(2*TimeSpan.TicksPerSecond,LinuxDirectoryIdentity.ParseEntry(0,data).File!.CreationTicks);
+        BitConverter.GetBytes((ushort)0xa000).CopyTo(data,28);
+        Assert.Null(LinuxDirectoryIdentity.ParseEntry(0,data).File);
+    }
+    [Fact]
+    public void WindowsAndDarwinRejectInvalidNativeMetadata()
+    {
+        var info=new PlatformRootIdentity.FileInfoNative{Attributes=0x10,Volume=1,IndexHigh=2,IndexLow=3};
+        Assert.Equal("windows-root:1:2:3",PlatformRootIdentity.ParseWindows(true,info));
+        Assert.Throws<UnauthorizedAccessException>(()=>PlatformRootIdentity.ParseWindows(false,info));
+        info.Attributes=0x410;
+        Assert.Throws<UnauthorizedAccessException>(()=>PlatformRootIdentity.ParseWindows(true,info));
+        var data=new byte[256];
+        Assert.Throws<UnauthorizedAccessException>(()=>PlatformRootIdentity.ParseDarwin(-1,data));
+        Assert.Throws<UnauthorizedAccessException>(()=>PlatformRootIdentity.ParseDarwin(0,data));
+        BitConverter.GetBytes((ushort)0x4000).CopyTo(data,4);
+        Assert.Equal("darwin-root:0:0",PlatformRootIdentity.ParseDarwin(0,data));
+    }
+}
