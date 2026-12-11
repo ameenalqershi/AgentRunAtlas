@@ -118,7 +118,7 @@ public sealed class ProjectFileMonitor : IDisposable
             }
             prior=next;
             return new(true,nativeHints?WatchCoverage.NativeHints:WatchCoverage.PollingOnly,watchers.Count,recovering,
-                activities.OrderBy(x=>x.RelativePath,StringComparer.Ordinal).ToArray());
+                Array.AsReadOnly(activities.OrderBy(x=>x.RelativePath,StringComparer.Ordinal).ToArray()));
         }
     }
     private void Hint(object sender,FileSystemEventArgs args)=>Interlocked.Exchange(ref dirty,1);

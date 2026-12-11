@@ -28,4 +28,7 @@ public enum FileChangeKind { Created, Modified, Deleted }
 public sealed record FileActivity(string RelativePath,FileChangeKind Kind);
 public enum WatchCoverage { NativeHints, PollingOnly }
 public sealed record WatchRefresh(bool Complete,WatchCoverage Coverage,int WatchCount,bool OverflowRecovery,
-    IReadOnlyList<FileActivity> Activities);
+    IReadOnlyList<FileActivity> Activities)
+{
+    public Guid BatchId { get; init; }=Guid.NewGuid();
+}
