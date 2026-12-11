@@ -1,0 +1,53 @@
+name: File system local validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  filesystem:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/integration/AgentRunAtlas.FileSystem.Tests/AgentRunAtlas.FileSystem.Tests.csproj --locked-mode
+      - if: runner.os == 'Linux'
+        run: dotnet test tests/integration/AgentRunAtlas.FileSystem.Tests/AgentRunAtlas.FileSystem.Tests.csproj -c Release --no-restore --filter "Platform!=PortableNative" --collect "XPlat Code Coverage" --results-directory coverage -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura
+      - if: runner.os != 'Linux'
+        run: dotnet test tests/integration/AgentRunAtlas.FileSystem.Tests/AgentRunAtlas.FileSystem.Tests.csproj -c Release --no-restore --filter "Platform!=LinuxNative" --collect "XPlat Code Coverage" --results-directory coverage -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json,cobertura
+      - name: Report exact module coverage
+        shell: pwsh
+        run: |
+          $file = @(Get-ChildItem coverage -Recurse -Filter coverage.cobertura.xml)
+          if ($file.Count -ne 1) { throw "Expected one coverage report" }
+          [xml]$report = Get-Content $file[0].FullName -Raw
+          $module = @($report.coverage.packages.package | Where-Object { $_.name -eq 'AgentRunAtlas.FileSystem' })
+          if ($module.Count -ne 1) { throw "Required module coverage missing" }
+          Write-Host ("Module coverage: lines {0}; branches {1}" -f $module[0].'line-rate', $module[0].'branch-rate')
+          foreach ($type in @($module[0].classes.class)) {
+            foreach ($entry in @($type.lines.line)) {
+              if ([int]$entry.hits -eq 0) { Write-Host ("UNCOVERED LINE: {0}:{1}" -f $type.name, $entry.number) }
+              if ($entry.branch -eq 'true' -and $entry.'condition-coverage' -notmatch '^100%') {
+                Write-Host ("UNCOVERED BRANCH: {0}:{1} {2}" -f $type.name, $entry.number, $entry.'condition-coverage')
+              }
+            }
+          }
+          if ($module[0].'line-rate' -ne '1' -or $module[0].'branch-rate' -ne '1') {
+            Write-Warning "Completion not established by this platform report; native OS paths require combined exact-revision evidence."
+          }
+      - name: Retain raw coverage evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: module-coverage-${{ matrix.os }}
+          path: coverage/**/coverage.*
+          if-no-files-found: error
