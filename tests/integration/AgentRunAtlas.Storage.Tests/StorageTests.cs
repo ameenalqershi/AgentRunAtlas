@@ -319,4 +319,50 @@ public sealed class StorageTests : IDisposable
         Assert.Null(store.GetWorkObservation(scope,run));
         Assert.Equal(0,store.GetCursor(scope));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void V2MigrationRebuildsProjectionOrRollsBackOnCorruption(bool corrupt)
+    {
+        var run=new RunKey(new SessionKey(scope.DeviceId,scope.ProjectId,scope.Provider,session),new(Guid.NewGuid()));
+        var value=new AgentEvent(SchemaVersion.Current,new(run.Session,scope.Generation,0),EventKind.RunCompleted,
+            new(DateTimeOffset.UnixEpoch,DateTimeOffset.UnixEpoch,SourceTimeKind.HostObserved),new(EvidenceKind.Reported),run:run);
+        var store=new SqliteEventStore(Db);
+        Commit(store,scope,0,10,[value]);
+        using(var db=new SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="DROP TABLE work_observations; PRAGMA user_version=2;";
+            cmd.ExecuteNonQuery();
+            if(corrupt)
+            {
+                cmd.CommandText="UPDATE events SET payload=x'7b';";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        if(corrupt)
+        {
+            Assert.Throws<InvalidDataException>(()=>new SqliteEventStore(Db));
+            using var db=new SqliteConnection($"Data Source={Db};Pooling=False");
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="PRAGMA user_version;";
+            Assert.Equal(2L,cmd.ExecuteScalar());
+            cmd.CommandText="SELECT count(*) FROM sqlite_master WHERE type='table' AND name='work_observations';";
+            Assert.Equal(0L,cmd.ExecuteScalar());
+            cmd.CommandText="SELECT position FROM cursors;";
+            Assert.Equal(10L,cmd.ExecuteScalar());
+        }
+        else
+        {
+            store=new SqliteEventStore(Db);
+            Assert.Equal(10,store.GetCursor(scope));
+            Assert.Equal("run.completed",store.GetWorkObservation(scope,run)!.Kind);
+            Assert.Equal(1,store.GetSessionEventCount(scope,session));
+            Assert.Equal(CommitStatus.Replayed,Commit(store,scope,0,10,[value]).Status);
+            Assert.Single(store.GetRanges(scope,0,10));
+        }
+    }
 }
