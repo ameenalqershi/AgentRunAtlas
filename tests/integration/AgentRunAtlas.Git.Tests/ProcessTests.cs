@@ -58,6 +58,7 @@ public sealed class ProcessTests:IDisposable
     [InlineData("longbranch","Cannot read branch")]
     [InlineData("duplicatetree","Duplicate worktree")]
     [InlineData("longtree","worktree metadata")]
+    [InlineData("manytrees","worktree metadata")]
     [InlineData("baretree","worktree metadata")]
     [InlineData("detachedbranch","worktree metadata")]
     [InlineData("emptytrees","Worktree boundaries")]
@@ -103,6 +104,16 @@ public sealed class ProcessTests:IDisposable
         var observed=await new ReadOnlyGit(executable).DiscoverAsync(root,Guid.NewGuid(),new byte[32]);
         Assert.Equal("trunk",observed.Branch);
         Assert.Equal("no-visible-console",File.ReadAllText(Path.Combine(root,"console-probe")));
+    }
+
+    [Fact]
+    public async Task Sha256ObjectIdentifiersRemainExact()
+    {
+        File.WriteAllText(Path.Combine(root,"fixture-mode"),"protocol-sha256");
+        var observed=await new ReadOnlyGit(executable).DiscoverAsync(root,Guid.NewGuid(),new byte[32]);
+        Assert.Equal(new string('a',64),observed.Head);
+        Assert.Single(observed.History.Commits);
+        Assert.Equal(observed.Head,observed.History.Commits[0].Sha);
     }
 
     private void AssertTerminated()
