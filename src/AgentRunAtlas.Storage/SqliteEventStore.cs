@@ -191,6 +191,8 @@ public sealed class SqliteEventStore
                 {
                     if(reader.IsDBNull(3) || reader.IsDBNull(4) || reader.IsDBNull(5))
                         throw new InvalidDataException("Committed event is missing.");
+                    if(reader.GetBytes(5,0,null,0,0)>EventJson.MaxBytes)
+                        throw new InvalidDataException("Committed payload exceeds the bounded metadata contract.");
                     var payload=(byte[])reader.GetValue(5);
                     var normalized=EventNormalizer.Read(payload);
                     value=normalized.Event;
@@ -223,6 +225,40 @@ public sealed class SqliteEventStore
             extra AS (SELECT * FROM saved EXCEPT SELECT * FROM actual)
             SELECT NOT EXISTS(SELECT 1 FROM missing UNION ALL SELECT 1 FROM extra);
             """,("$s",scope.Key));
+        var valid=Convert.ToInt64(cmd.ExecuteScalar())==1;
+        tx.Commit();
+        return valid;
+    }
+
+    /// <summary>Read-only, snapshot-consistent structural reconciliation of cursor,
+    /// range coverage, receipts and event associations; never changes evidence.</summary>
+    public bool VerifyCoverage(SourceScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        using var db=Open();
+        using var tx=db.BeginTransaction(deferred:true);
+        var checkpoint=ReadCheckpoint(db,tx,scope.Key);
+        using var cmd=Command(db,tx,"""
+            WITH ordered AS (
+                SELECT start,end,kind,lag(end,1,0) OVER (ORDER BY start) AS prior
+                FROM ranges WHERE scope=$s
+            ), receipts AS (
+                SELECT start,end,lag(end,1,0) OVER (ORDER BY start) AS prior
+                FROM batches WHERE scope=$s
+            )
+            SELECT
+                coalesce((SELECT max(end) FROM ordered),0)=$p
+                AND coalesce((SELECT max(end) FROM receipts),0)=$p
+                AND NOT EXISTS(SELECT 1 FROM ordered WHERE start<>prior OR end<=start OR kind<1 OR kind>7)
+                AND NOT EXISTS(SELECT 1 FROM receipts WHERE start<>prior OR end<=start)
+                AND NOT EXISTS(
+                    SELECT 1 FROM ordered r
+                    LEFT JOIN events e ON e.scope=$s AND e.position=r.start
+                    WHERE (r.kind=1 AND e.event_key IS NULL) OR (r.kind<>1 AND e.event_key IS NOT NULL))
+                AND NOT EXISTS(
+                    SELECT 1 FROM events e LEFT JOIN ordered r ON e.position=r.start
+                    WHERE e.scope=$s AND (r.start IS NULL OR r.kind<>1));
+            """,("$s",scope.Key),("$p",checkpoint.Offset));
         var valid=Convert.ToInt64(cmd.ExecuteScalar())==1;
         tx.Commit();
         return valid;
