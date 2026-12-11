@@ -2,10 +2,13 @@ name: Eventing reader integration
 on:
   pull_request:
   push:
-    branches: [integration/EVT-01-reader-contract, integration/MON-02-durable-recovery]
+    branches: [integration/EVT-01-reader-contract]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   integration:
     strategy:

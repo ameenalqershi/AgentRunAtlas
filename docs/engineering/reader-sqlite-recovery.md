@@ -21,10 +21,28 @@ The baseline suite checks replay, stale cursors, malformed/partial records, over
 continuation across database reopen, generation separation, cancellation and a
 native pinned file through SQLite without persisting a synthetic secret marker.
 
-Next scenarios under implementation: actual process termination before/after a
-reader batch commit, real SQLite quota exhaustion without cursor advancement,
-restart/replay after recovery, and same-size path replacement using native file
-identity. Evidence and remaining limits will be recorded at each pushed revision.
+The expanded suite passes 14 cases locally on Linux, including these real scenarios:
+
+| Scenario | Checked outcome |
+|---|---|
+| Child process killed before reader commit | Database retains the old cursor and no uncommitted event; replay and subsequent append persist exactly once. |
+| Child process killed after SQLite commit but before reader acknowledgement | Reopen observes committed data; replay from the old cursor does not duplicate events. |
+| Child process killed while discarding an oversized record | Persisted discard state survives; restart skips to LF, records the complete rejected range and reads the next event. |
+| SQLite `max_page_count` exhaustion | Actual `SQLITE_FULL` rejects a 1,024-record reader batch without advancing its cursor; retry after removing the quota stores each event once. |
+| Concurrent commits of the same reader batch | SQLite serializes the writers; both acknowledgements leave one durable copy and one coverage range per record. |
+| Same-size replacement at the same path | Native pinned-file identity changes; old/new generations keep separate events and checkpoints. |
+| Partial multibyte UTF-8 append across database reopen | Cursor stays at the incomplete record; completing the append persists one event and no raw extension marker. |
+
+The process tests terminate a real child executable. The before/after hooks surround
+the reader-to-store commit; EVT-01's own suite separately exercises termination
+inside its transaction. These tests do not simulate physical power loss. The quota
+test uses SQLite's real full-database error, not a mocked write exception or a claim
+that the machine's physical disk was filled.
+
+The identity test uses a new explicit source generation after observing native identity
+change. A persistent discovery registry and authorization UI remain MON-01/CLI-01
+composition work. The normalized one-event-per-record bridge is not a native provider
+adapter and does not yet support multiple effects from one provider record.
 
 ## Reproduction
 
