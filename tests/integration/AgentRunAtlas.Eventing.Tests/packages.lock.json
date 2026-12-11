@@ -270,6 +270,7 @@
         "type": "Project",
         "dependencies": {
           "AgentRunAtlas.Application": "[1.0.0, )",
+          "AgentRunAtlas.Providers.Claude": "[1.0.0, )",
           "AgentRunAtlas.Runtime": "[1.0.0, )",
           "AgentRunAtlas.Storage": "[1.0.0, )"
         }

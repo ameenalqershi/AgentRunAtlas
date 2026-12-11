@@ -53,3 +53,25 @@ load and resource budgets, real kernel watcher overflow, and independent
 security/acceptance review remain open. Code coverage is diagnostic rather
 than a blanket 100% completion target. Do not close tasks based on this
 qualification alone. Cross-platform CI must be checked at the exact branch SHA.
+
+## Follow-up: Claude gap recovery
+
+ADP-01 d766aa1616eee69ec9c03c3b0d11cbcb65b586e5 adds authenticated
+content-free gap receipts and durable discard state, retaining legacy receipt
+compatibility. The isolated ClaudeLogPump reads the actual reader contract,
+validates contiguous coverage before writing, rejects generation mismatch,
+and reloads the durable checkpoint on every invocation. It commits one range
+at a time, deliberately does not implement the atomic ILogBatchCommitter
+contract, and does not publish effects. Owner-provisioned authorization and
+exclusive source lease remain caller preconditions.
+
+The former gap-blocking fixture now resumes through malformed JSON to the end
+of the actual file. A new physical 25,000-byte oversized partial row spans
+multiple 8 KiB reader batches, followed by actual append and repeated native
+file/journal reopen. Pending work becomes unknown; a late result cannot invent
+completion, and a new tool start is admitted. Local integration suite 11/11;
+Claude 81/81 including actual process termination before/after a gap commit,
+migration, quota and tampered discard metadata. This closes the previous
+provider-local reader-gap limitation, not the common EVT-01 multi-effect
+publication contract. Hook/log deduplication, actual provider-version fixtures,
+production composition, browser and independent review remain open.

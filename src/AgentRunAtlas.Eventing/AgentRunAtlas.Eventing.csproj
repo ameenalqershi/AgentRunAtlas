@@ -4,5 +4,6 @@
     <ProjectReference Include="../AgentRunAtlas.Storage/AgentRunAtlas.Storage.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Runtime/AgentRunAtlas.Runtime.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Providers.Claude/AgentRunAtlas.Providers.Claude.csproj" />
   </ItemGroup>
 </Project>

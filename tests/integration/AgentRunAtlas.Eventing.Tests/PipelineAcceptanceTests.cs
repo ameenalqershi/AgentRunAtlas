@@ -170,7 +170,7 @@ public sealed class PipelineAcceptanceTests(ITestOutputHelper output):IDisposabl
     }
 
     [Fact]
-    public async Task RealClaudeTranscriptReplaysMultipleEffectsAndStopsAtUnmappedReaderGap()
+    public async Task RealClaudeTranscriptReplaysMultipleEffectsAndRecoversFromReaderGap()
     {
         var provider=Guid.NewGuid();
         var source=new AtlasId(Guid.NewGuid());
@@ -188,28 +188,79 @@ public sealed class PipelineAcceptanceTests(ITestOutputHelper output):IDisposabl
         var reader=new IncrementalJsonlReader();
         var batch=await reader.ReadBatchAsync(stream,source,new(source));
         Assert.Equal(4,batch.Records.Count);Assert.Single(batch.Problems);
-        long end;
         using(var journal=new ClaudeJournal(db,authorized,source,provider,Source,key))
         {
-            var a=batch.Records[0];var b=batch.Records[1];
+            var pump=new ClaudeLogPump(reader,journal);
+            var committed=await pump.ReadAndPersistAsync(stream,source);
+            Assert.Equal(stream.Length,committed.Offset);
+            Assert.Equal(new ClaudeCheckpoint(stream.Length,false),journal.ReadCheckpoint());
+        }
+        using(var journal=new ClaudeJournal(db,authorized,source,provider,Source,key))
+        {
+            var a=batch.Records[0];var b=batch.Records[1];var duplicate=batch.Records[2];var later=batch.Records[3];
+            Assert.Equal(stream.Length,journal.Cursor);
             Assert.Equal(ClaudeEffectKind.ToolStarted,Assert.Single(journal.Append(a.StartOffset,a.EndOffset,a.Utf8).Result!.Effects).Kind);
             Assert.Equal(new[]{ClaudeEffectKind.ToolCompleted,ClaudeEffectKind.TaskReported},journal.Append(b.StartOffset,b.EndOffset,b.Utf8).Result!.Effects.Select(x=>x.Kind));
-            end=journal.Cursor;
-        }
-        using(var journal=new ClaudeJournal(db,authorized,source,provider,Source,key))
-        {
-            var b=batch.Records[1];var duplicate=batch.Records[2];var later=batch.Records[3];
-            Assert.Equal(end,journal.Cursor);
-            Assert.Equal(JournalStatus.Replayed,journal.Append(b.StartOffset,b.EndOffset,b.Utf8).Status);
             var replay=journal.Append(duplicate.StartOffset,duplicate.EndOffset,duplicate.Utf8);
             Assert.Equal(RowStatus.Duplicate,replay.Result!.Status);Assert.Empty(replay.Result.Effects);
-            Assert.Equal(duplicate.EndOffset,journal.Cursor);
-            // A reader rejection currently has no ClaudeJournal gap admission API.
-            // Verify fail-closed, not skip it or invent a normalized event.
-            Assert.Equal(JournalStatus.Conflict,journal.Append(later.StartOffset,later.EndOffset,later.Utf8).Status);
-            Assert.Equal(duplicate.EndOffset,journal.Cursor);
+            var gap=Assert.Single(batch.Problems);
+            var receipt=journal.AppendGap(gap.StartOffset,gap.EndOffset,ClaudeGapKind.InvalidJson);
+            Assert.Equal(JournalStatus.Replayed,receipt.Status);
+            Assert.Equal(ClaudeEffectKind.SourceGap,Assert.Single(receipt.Result!.Effects).Kind);
+            Assert.Equal(RowStatus.Duplicate,journal.Append(later.StartOffset,later.EndOffset,later.Utf8).Result!.Status);
+            Assert.Equal(stream.Length,(await new ClaudeLogPump(reader,journal).ReadAndPersistAsync(stream,source)).Offset);
+            await Assert.ThrowsAsync<SourceGenerationRequiredException>(async()=>await new ClaudeLogPump(reader,journal).ReadAndPersistAsync(stream,new(Guid.NewGuid())));
+            Assert.Equal(stream.Length,journal.Cursor);
         }
         Assert.DoesNotContain("SYNTHETIC-PRIVATE-OUTPUT",Encoding.UTF8.GetString(File.ReadAllBytes(db)));
+    }
+    [Fact]
+    public async Task ClaudeOversizedPhysicalRowResumesAcrossRestartAndPartialAppend()
+    {
+        var provider=Guid.NewGuid();var generation=new AtlasId(Guid.NewGuid());
+        var authorized=new SessionKey(scope.DeviceId,scope.ProjectId,AgentProvider.ClaudeCode,session);
+        var db=Path.Combine(Root,"discard.sqlite");var key=new byte[32];
+        ClaudeJournal Open()=>new(db,authorized,generation,provider,Source,key);
+        byte[] Row(string type,string call,object content)=>JsonSerializer.SerializeToUtf8Bytes(new
+        {type,uuid=Guid.NewGuid(),sessionId=provider,cwd=Source,message=new{content},timestamp="2026-01-01T00:00:00Z"});
+        var start=Row("assistant","old",new[]{new{type="tool_use",id="old",name="Read",input=new{}}});
+        var finish=Row("user","old",new[]{new{type="tool_result",tool_use_id="old",content="fixture"}});
+        var fresh=Row("assistant","new",new[]{new{type="tool_use",id="new",name="Read",input=new{}}});
+        var file=Path.Combine(Source,"oversized.jsonl");
+        using(var f=File.Create(file)){Append(f,start);f.Write(Encoding.UTF8.GetBytes(new string('x',25000)));}
+        var reader=new IncrementalJsonlReader(new(maxRecordBytes:4096,maxBatchBytes:8192,maxRecords:16,readBufferBytes:1024));
+        using(var j=Open())
+        using(var pin=new PinnedSourceRoot(Source))
+        using(var stream=pin.OpenRead("oversized.jsonl"))
+        {
+            var cursor=await new ClaudeLogPump(reader,j).ReadAndPersistAsync(stream,generation);
+            Assert.True(cursor.DiscardingOversizedRecord);
+            Assert.Equal(8192,cursor.Offset);
+            var gap=j.AppendGap(start.Length+1,8192,ClaudeGapKind.OversizedRecord,true);
+            Assert.Equal(JournalStatus.Replayed,gap.Status);
+            Assert.Equal(new[]{ClaudeEffectKind.ToolUnknown,ClaudeEffectKind.SourceGap},gap.Result!.Effects.Select(x=>x.Kind));
+        }
+        using(var f=new FileStream(file,FileMode.Append,FileAccess.Write))
+        {f.WriteByte(10);Append(f,finish);Append(f,fresh);}
+        // Reopen the journal and actual native file for every batch.
+        long finalOffset=new FileInfo(file).Length;
+        for(int i=0;i<10;i++)
+        {
+            using var j=Open();using var pin=new PinnedSourceRoot(Source);using var stream=pin.OpenRead("oversized.jsonl");
+            var cursor=await new ClaudeLogPump(reader,j).ReadAndPersistAsync(stream,generation);
+            if(cursor.Offset==finalOffset)break;
+        }
+        using(var j=Open())
+        {
+            Assert.Equal(new ClaudeCheckpoint(finalOffset,false),j.ReadCheckpoint());
+            long freshStart=finalOffset-fresh.Length-1,finishStart=freshStart-finish.Length-1;
+            var prior=j.Append(finishStart,freshStart,finish);
+            Assert.Equal(JournalStatus.Replayed,prior.Status);
+            Assert.DoesNotContain(prior.Result!.Effects,e=>e.Kind==ClaudeEffectKind.ToolCompleted);
+            var current=j.Append(freshStart,finalOffset,fresh);
+            Assert.Equal(JournalStatus.Replayed,current.Status);
+            Assert.Equal(ClaudeEffectKind.ToolStarted,Assert.Single(current.Result!.Effects).Kind);
+        }
     }
     public void Dispose()=>Directory.Delete(temp,true);
 }
