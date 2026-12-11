@@ -33,15 +33,13 @@ internal sealed class WindowsPinnedRoot : IDisposable
             if(disk.IsInvalid) { disk.Dispose(); throw Denied(); }
             anchors.Add(disk);
             var fs=new StringBuilder(32);
-            if(!GetVolumeInformationByHandleW(disk,null,0,out _,out _,out _,fs,(uint)fs.Capacity) ||
-                !string.Equals(fs.ToString(),"NTFS",StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("Only NTFS is qualified for this opener.");
+            RequireNtfs(GetVolumeInformationByHandleW(disk,null,0,out _,out _,out _,fs,(uint)fs.Capacity),fs.ToString());
             volume=Inspect(disk,true).VolumeSerialNumber;
             foreach(var part in parts)
             {
                 var dir=OpenComponent(anchors[^1],part,true);
                 anchors.Add(dir);
-                if(Inspect(dir,true).VolumeSerialNumber!=volume) throw Denied();
+                RequireVolume(Inspect(dir,true).VolumeSerialNumber,volume);
             }
         }
         catch { Dispose(); throw; }
@@ -57,13 +55,13 @@ internal sealed class WindowsPinnedRoot : IDisposable
             {
                 parent=OpenComponent(parent,parts[i],true);
                 dirs.Add(parent);
-                if(Inspect(parent,true).VolumeSerialNumber!=volume) throw Denied();
+                RequireVolume(Inspect(parent,true).VolumeSerialNumber,volume);
             }
             var leaf=OpenComponent(parent,parts[^1],false);
             try
             {
                 var info=Inspect(leaf,false);
-                if(info.VolumeSerialNumber!=volume || info.NumberOfLinks!=1) throw Denied();
+                RequireLeaf(info.VolumeSerialNumber,volume,info.NumberOfLinks);
                 var index=((ulong)info.FileIndexHigh<<32)|info.FileIndexLow;
                 return (new FileStream(leaf,FileAccess.Read),new SourceFileIdentity(index,volume,0));
             }
@@ -75,7 +73,7 @@ internal sealed class WindowsPinnedRoot : IDisposable
     private static SafeFileHandle OpenComponent(SafeFileHandle parent,string name,bool directory)
     {
         // Exactly one component; no separator, traversal or device syntax can enter NtCreateFile.
-        if(name.Contains('\\') || name.Contains('/') || SourcePathPreflight.InvalidSegment(name)) throw Denied();
+        RequireComponent(name);
         var stringPointer=Marshal.StringToHGlobalUni(name);
         var unicodePointer=Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
         try
@@ -88,20 +86,52 @@ internal sealed class WindowsPinnedRoot : IDisposable
             var share=ShareRead|ShareWrite|(directory?0:ShareDelete);
             var status=NtCreateFile(out var handle,access,ref attributes,out _,IntPtr.Zero,0,share,1,
                 Synchronous|OpenReparsePoint|(directory?DirectoryFile:NonDirectoryFile),IntPtr.Zero,0);
-            if(status<0 || handle==IntPtr.Zero || handle==new IntPtr(-1)) throw Denied();
+            RequireNativeOpen(status,handle);
             return new SafeFileHandle(handle,true);
         }
         finally { Marshal.FreeHGlobal(unicodePointer); Marshal.FreeHGlobal(stringPointer); }
     }
 
-    private static FileInformation Inspect(SafeFileHandle handle,bool directory)
+    internal static FileInformation Inspect(SafeFileHandle handle,bool directory)
     {
-        if(GetFileType(handle)!=1 || !GetFileInformationByHandle(handle,out var info) ||
-            (info.FileAttributes&ReparseAttribute)!=0 || ((info.FileAttributes&DirectoryAttribute)!=0)!=directory)
-            throw Denied();
+        if(GetFileType(handle)!=1)throw Denied();
+        return RequireFileInformation(GetFileInformationByHandle(handle,out var info),info,directory);
+    }
+
+    internal static FileInformation RequireFileInformation(bool success,FileInformation info,bool directory)
+    {
+        if(!success)throw Denied();
+        RequireAttributes(info.FileAttributes,directory);
         return info;
     }
 
+    internal static void RequireNtfs(bool success,string filesystem)
+    {
+        if(!success || !string.Equals(filesystem,"NTFS",StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Only NTFS is qualified for this opener.");
+    }
+    internal static void RequireComponent(string name)
+    {
+        if(name.Contains('\\') || name.Contains('/') || SourcePathPreflight.InvalidSegment(name)) throw Denied();
+    }
+
+    internal static void RequireVolume(uint actual,uint expected)
+    {
+        if(actual!=expected)throw Denied();
+    }
+    internal static void RequireLeaf(uint actual,uint expected,uint links)
+    {
+        RequireVolume(actual,expected);
+        if(links!=1)throw Denied();
+    }
+    internal static void RequireNativeOpen(int status,IntPtr handle)
+    {
+        if(status<0 || handle==IntPtr.Zero || handle==new IntPtr(-1))throw Denied();
+    }
+    internal static void RequireAttributes(uint attributes,bool directory)
+    {
+        if((attributes&ReparseAttribute)!=0 || ((attributes&DirectoryAttribute)!=0)!=directory)throw Denied();
+    }
     private static UnauthorizedAccessException Denied()=>new("Native source open rejected.");
     public void Dispose()
     {
@@ -120,7 +150,7 @@ internal sealed class WindowsPinnedRoot : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct IoStatusBlock { public IntPtr Status; public UIntPtr Information; }
     [StructLayout(LayoutKind.Sequential)]
-    private struct FileInformation
+    internal struct FileInformation
     {
         public uint FileAttributes;
         public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime,LastAccessTime,LastWriteTime;
