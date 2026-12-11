@@ -11,3 +11,6 @@ dotnet test tests/integration/AgentRunAtlas.Eventing.Tests/AgentRunAtlas.Eventin
 ```
 
 No merge until MON-02 and EVT-01 prerequisite acceptance and independent review. This branch is not a claim of production provider compatibility, power-loss tolerance, or complete lifecycle projection.
+
+## Native end-to-end fixture
+The seventh local integration case opens a real normalized JSONL file using the native pinned source opener, reads it through the unchanged MON-02 reader, atomically commits it to SQLite and verifies the coverage ledger. A synthetic private marker in an unknown raw field is absent from the committed normalized feed and all matching database files. Native file fixtures run on all three OS families in the isolated integration workflow; qualification is limited to the tested OS versions, filesystems and normalized records. This is not a raw-provider compatibility or arbitrary secret scanner claim.
