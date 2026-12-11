@@ -6,4 +6,5 @@
     <ProjectReference Include="../AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="AgentRunAtlas.Storage.Tests" /></ItemGroup>
 </Project>

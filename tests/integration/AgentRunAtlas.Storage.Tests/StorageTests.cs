@@ -17,20 +17,26 @@ public sealed class StorageTests : IDisposable
             kind,new EventTimes(null,DateTimeOffset.UnixEpoch.AddSeconds(ingestionSeconds),SourceTimeKind.Unknown),new(EvidenceKind.Observed));
     }
 
+    private static CommitResult Commit(SqliteEventStore store,SourceScope scope,long start,long end,IReadOnlyList<AgentEvent> events)
+    {
+        var ranges=events.Select((e,i)=>new SourceRange(e.Key.Position,i+1<events.Count?events[i+1].Key.Position:end,RangeKind.Event)).ToArray();
+        return store.Commit(scope,new(start),new(end),events,ranges);
+    }
+
     [Fact]
     public void CommitRestartReplayConflictAndStale()
     {
         var store = new SqliteEventStore(Db);
-        Assert.Equal(new CommitResult(CommitStatus.Committed,20),store.Commit(scope,0,20,[Event(0),Event(10)]));
+        Assert.Equal(new CommitResult(CommitStatus.Committed,20),Commit(store,scope,0,20,[Event(0),Event(10)]));
         store = new SqliteEventStore(Db);
         Assert.Equal(20,store.GetCursor(scope));
         Assert.Equal(2,store.GetSessionEventCount(scope,session));
-        Assert.Equal(CommitStatus.Replayed,store.Commit(scope,0,20,[Event(0,ingestionSeconds:5),Event(10)]).Status);
-        Assert.Equal(CommitStatus.ConflictingReplay,store.Commit(scope,0,20,[Event(0,EventKind.SessionIdle),Event(10)]).Status);
-        Assert.Equal(CommitStatus.StaleCursor,store.Commit(scope,0,30,[Event(0)]).Status);
+        Assert.Equal(CommitStatus.Replayed,Commit(store,scope,0,20,[Event(0,ingestionSeconds:5),Event(10)]).Status);
+        Assert.Equal(CommitStatus.ConflictingReplay,Commit(store,scope,0,20,[Event(0,EventKind.SessionIdle),Event(10)]).Status);
+        Assert.Equal(CommitStatus.StaleCursor,Commit(store,scope,0,30,[Event(0)]).Status);
         Assert.Equal(2,store.GetSessionEventCount(scope,session));
-        Assert.Equal(CommitStatus.Committed,store.Commit(scope,20,40,[Event(20)]).Status);
-        Assert.Equal(new CommitResult(CommitStatus.Replayed,40),store.Commit(scope,0,20,[Event(0),Event(10)]));
+        Assert.Equal(CommitStatus.Committed,Commit(store,scope,20,40,[Event(20)]).Status);
+        Assert.Equal(new CommitResult(CommitStatus.Replayed,40),Commit(store,scope,0,20,[Event(0),Event(10)]));
         Assert.Equal(3,store.GetSessionEventCount(scope,session));
     }
 
@@ -45,7 +51,7 @@ public sealed class StorageTests : IDisposable
             cmd.CommandText = "CREATE TRIGGER reject_cursor BEFORE INSERT ON cursors BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;";
             cmd.ExecuteNonQuery();
         }
-        Assert.Throws<SqliteException>(()=>store.Commit(scope,0,20,[Event(0),Event(10)]));
+        Assert.Throws<SqliteException>(()=>Commit(store,scope,0,20,[Event(0),Event(10)]));
         Assert.Equal(0,store.GetCursor(scope));
         Assert.Equal(0,store.GetSessionEventCount(scope,session));
         using (var db = new SqliteConnection($"Data Source={Db};Pooling=False"))
@@ -57,7 +63,7 @@ public sealed class StorageTests : IDisposable
             cmd.CommandText = "DROP TRIGGER reject_cursor;";
             cmd.ExecuteNonQuery();
         }
-        Assert.Equal(CommitStatus.Committed,new SqliteEventStore(Db).Commit(scope,0,20,[Event(0),Event(10)]).Status);
+        Assert.Equal(CommitStatus.Committed,Commit(new SqliteEventStore(Db),scope,0,20,[Event(0),Event(10)]).Status);
     }
 
     [Fact]
@@ -65,11 +71,11 @@ public sealed class StorageTests : IDisposable
     {
         var store = new SqliteEventStore(Db);
         var other = new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation);
-        Assert.Throws<ArgumentException>(()=>store.Commit(scope,0,20,[Event(0,source:other)]));
-        Assert.Throws<ArgumentException>(()=>store.Commit(scope,0,20,[Event(10),Event(0)]));
-        Assert.Throws<ArgumentException>(()=>store.Commit(scope,0,20,[Event(0),Event(0)]));
-        Assert.Throws<ArgumentException>(()=>store.Commit(scope,0,20,[Event(20)]));
-        Assert.Throws<ArgumentException>(()=>store.Commit(scope,0,20,[]));
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,20,[Event(0,source:other)]));
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,20,[Event(10),Event(0)]));
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,20,[Event(0),Event(0)]));
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,20,[Event(20)]));
+        Assert.Throws<ArgumentException>(()=>Commit(store,scope,0,20,[]));
         Assert.Equal(0,store.GetCursor(scope));
     }
 
@@ -79,9 +85,9 @@ public sealed class StorageTests : IDisposable
         var store = new SqliteEventStore(Db);
         var other = new SourceScope(scope.DeviceId,new(Guid.NewGuid()),scope.Provider,scope.Generation);
         var rotated = new SourceScope(scope.DeviceId,scope.ProjectId,scope.Provider,new(Guid.NewGuid()));
-        store.Commit(scope,0,20,[Event(0)]);
-        store.Commit(other,0,30,[Event(0,source:other)]);
-        store.Commit(rotated,0,10,[Event(0,source:rotated)]);
+        Commit(store,scope,0,20,[Event(0)]);
+        Commit(store,other,0,30,[Event(0,source:other)]);
+        Commit(store,rotated,0,10,[Event(0,source:rotated)]);
         Assert.Equal(20,store.GetCursor(scope));
         Assert.Equal(30,store.GetCursor(other));
         Assert.Equal(10,store.GetCursor(rotated));
@@ -94,7 +100,7 @@ public sealed class StorageTests : IDisposable
     public async Task ConcurrentCommitHasOneWinner()
     {
         var store = new SqliteEventStore(Db);
-        var results = await Task.WhenAll(Task.Run(()=>store.Commit(scope,0,20,[Event(0)])),Task.Run(()=>store.Commit(scope,0,20,[Event(0)])));
+        var results = await Task.WhenAll(Task.Run(()=>Commit(store,scope,0,20,[Event(0)])),Task.Run(()=>Commit(store,scope,0,20,[Event(0)])));
         Assert.Single(results,x=>x.Status==CommitStatus.Committed);
         Assert.Single(results,x=>x.Status==CommitStatus.Replayed);
         Assert.Equal(1,store.GetSessionEventCount(scope,session));
@@ -104,7 +110,7 @@ public sealed class StorageTests : IDisposable
     public void ExistingCursorSurvivesFailedAdvance()
     {
         var store = new SqliteEventStore(Db);
-        store.Commit(scope,0,10,[Event(0)]);
+        Commit(store,scope,0,10,[Event(0)]);
         using (var db = new SqliteConnection($"Data Source={Db};Pooling=False"))
         {
             db.Open();
@@ -112,7 +118,7 @@ public sealed class StorageTests : IDisposable
             cmd.CommandText = "CREATE TRIGGER reject_update BEFORE UPDATE ON cursors BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;";
             cmd.ExecuteNonQuery();
         }
-        Assert.Throws<SqliteException>(()=>store.Commit(scope,10,20,[Event(10)]));
+        Assert.Throws<SqliteException>(()=>Commit(store,scope,10,20,[Event(10)]));
         var reopened = new SqliteEventStore(Db);
         Assert.Equal(10,reopened.GetCursor(scope));
         Assert.Equal(1,reopened.GetSessionEventCount(scope,session));
@@ -122,12 +128,101 @@ public sealed class StorageTests : IDisposable
     public async Task ConflictingConcurrentWritersDoNotDuplicate()
     {
         var store = new SqliteEventStore(Db);
-        var results = await Task.WhenAll(Task.Run(()=>store.Commit(scope,0,20,[Event(0)])),
-            Task.Run(()=>store.Commit(scope,0,20,[Event(0,EventKind.SessionIdle)])));
+        var results = await Task.WhenAll(Task.Run(()=>Commit(store,scope,0,20,[Event(0)])),
+            Task.Run(()=>Commit(store,scope,0,20,[Event(0,EventKind.SessionIdle)])));
         Assert.Single(results,x=>x.Status==CommitStatus.Committed);
         Assert.Single(results,x=>x.Status==CommitStatus.ConflictingReplay);
         Assert.Equal(1,store.GetSessionEventCount(scope,session));
     }
 
     public void Dispose()=>Directory.Delete(root,true);
+
+    [Fact]
+    public void FullCoverageAndDiscardStateSurviveRestart()
+    {
+        var store=new SqliteEventStore(Db);
+        SourceRange[] ranges=[new(0,10,RangeKind.Event),new(10,15,RangeKind.InvalidJson),new(15,30,RangeKind.OversizedRecord)];
+        var commit=store.Commit(scope,new(0),new(30,true),[Event(0)],ranges);
+        Assert.Equal(new CommitResult(CommitStatus.Committed,30,true),commit);
+        store=new SqliteEventStore(Db);
+        Assert.Equal(new SourceCheckpoint(30,true),store.GetCheckpoint(scope));
+        Assert.Equal(ranges,store.GetRanges(scope,0,10));
+        Assert.Equal(CommitStatus.Replayed,store.Commit(scope,new(0),new(30,true),[Event(0)],ranges).Status);
+        Assert.Equal(CommitStatus.ConflictingReplay,store.Commit(scope,new(0),new(30,true),[Event(0)],
+            [new(0,10,RangeKind.Event),new(10,15,RangeKind.InvalidEncoding),new(15,30,RangeKind.OversizedRecord)]).Status);
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(30,true),new(40),[],[new(30,40,RangeKind.InvalidJson)]));
+        Assert.Equal(CommitStatus.StaleCursor,store.Commit(scope,new(30),new(40),[],[new(30,40,RangeKind.OversizedRecord)]).Status);
+        Assert.Equal(CommitStatus.Committed,store.Commit(scope,new(30,true),new(40),[],[new(30,40,RangeKind.OversizedRecord)]).Status);
+        Assert.Equal(new SourceCheckpoint(40),store.GetCheckpoint(scope));
+        Assert.Equal(1,store.GetSessionEventCount(scope,session));
+    }
+
+    [Fact]
+    public void NoSilentGapsOverlapsOrUnmatchedEvents()
+    {
+        var store=new SqliteEventStore(Db);
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[],[new(1,10,RangeKind.InvalidJson)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[],[new(0,6,RangeKind.InvalidJson),new(5,10,RangeKind.InvalidJson)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[],[new(0,9,RangeKind.InvalidJson)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[Event(0)],[new(0,10,RangeKind.InvalidJson)]));
+        Assert.Throws<ArgumentException>(()=>store.Commit(scope,new(0),new(10),[],[new(0,10,RangeKind.Event)]));
+        Assert.Equal(0,store.GetCursor(scope));
+    }
+
+    [Fact]
+    public void LateEventsCannotOverwriteLatestExplicitObservation()
+    {
+        var store=new SqliteEventStore(Db);
+        AgentEvent Timed(long pos,int seconds,EventKind kind)=>new(SchemaVersion.Current,
+            new(new SessionKey(scope.DeviceId,scope.ProjectId,scope.Provider,session),scope.Generation,pos),
+            kind,new(DateTimeOffset.UnixEpoch.AddSeconds(seconds),DateTimeOffset.UnixEpoch.AddSeconds(100),SourceTimeKind.ProviderReported),
+            new(EvidenceKind.Reported));
+        Commit(store,scope,0,10,[Timed(0,20,EventKind.SessionStopped)]);
+        Commit(store,scope,10,20,[Timed(10,10,EventKind.SessionStarted)]);
+        Commit(store,scope,20,30,[Event(20,EventKind.SessionIdle)]);
+        var observed=store.GetSessionObservation(scope,session);
+        Assert.Equal("session.stopped",observed!.Kind);
+        Assert.Equal("reported",observed.Evidence);
+        Assert.Equal(0,observed.Position);
+        Assert.Equal(3,store.GetSessionEventCount(scope,session));
+    }
+
+    [Fact]
+    public void SqliteFullRollsBackEntireBatch()
+    {
+        var store=new SqliteEventStore(Db,32);
+        Commit(store,scope,0,10,[Event(0)]);
+        var events=Enumerable.Range(10,1024).Select(i=>Event(i)).ToArray();
+        var failure=Assert.Throws<SqliteException>(()=>Commit(store,scope,10,1034,events));
+        Assert.Equal(13,failure.SqliteErrorCode); // SQLITE_FULL, not a simulated exception
+        var reopened=new SqliteEventStore(Db);
+        Assert.Equal(10,reopened.GetCursor(scope));
+        Assert.Equal(1,reopened.GetSessionEventCount(scope,session));
+        Assert.Single(reopened.GetRanges(scope,0,100));
+        Assert.Equal(CommitStatus.Committed,Commit(reopened,scope,10,20,[Event(10)]).Status);
+    }
+
+    [Theory]
+    [InlineData("before",0)]
+    [InlineData("after",10)]
+    public async Task ProcessDeathBeforeOrAfterCommitRecovers(string timing,long expected)
+    {
+        var marker=Path.Combine(root,"checkpoint.txt");
+        var host=Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+        var start=new System.Diagnostics.ProcessStartInfo(host) { UseShellExecute=false, ArgumentList={typeof(CrashHarness).Assembly.Location,"crash-fixture",Db,timing,marker} };
+        using var process=System.Diagnostics.Process.Start(start)!;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        finally { if(!process.HasExited) process.Kill(true); }
+        Assert.NotEqual(0,process.ExitCode);
+        Assert.Equal(timing,File.ReadAllText(marker));
+        var childScope=new SourceScope(AtlasId.Parse("10000000-0000-0000-0000-000000000001"),
+            AtlasId.Parse("10000000-0000-0000-0000-000000000002"),AgentProvider.CodexCli,
+            AtlasId.Parse("10000000-0000-0000-0000-000000000003"));
+        var childSession=AtlasId.Parse("10000000-0000-0000-0000-000000000004");
+        var recovered=new SqliteEventStore(Db);
+        Assert.Equal(expected,recovered.GetCursor(childScope));
+        Assert.Equal(expected==0?0:1,recovered.GetSessionEventCount(childScope,childSession));
+        Assert.Equal(expected==0?0:1,recovered.GetRanges(childScope,0,10).Count);
+    }
 }

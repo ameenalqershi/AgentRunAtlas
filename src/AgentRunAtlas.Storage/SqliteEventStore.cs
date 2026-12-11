@@ -26,18 +26,25 @@ public sealed record SourceScope
 }
 
 public enum CommitStatus { Committed, Replayed, StaleCursor, ConflictingReplay }
-public sealed record CommitResult(CommitStatus Status, long PersistedCursor);
+public sealed record CommitResult(CommitStatus Status, long PersistedCursor, bool DiscardingOversizedRecord = false);
 
-/// <summary>First storage slice. Caller must authorize the source, supply normalized metadata,
-/// and account for all source bytes before commit. Rejection receipts and reader wiring are pending.
+/// <summary>Transactional normalized storage. Caller must authorize the source and supply a contiguous
+/// content-free coverage ledger. Actual provider reader wiring is separate.
 /// The local database path must be provisioned in a private, trusted directory.</summary>
 public sealed class SqliteEventStore
 {
     private const int MaxEvents = 1024;
     private readonly string connectionString;
+    private readonly int? maxPages;
+    private readonly Action<bool>? commitProbe;
 
-    public SqliteEventStore(string databasePath)
+    public SqliteEventStore(string databasePath, int? maxPages = null) : this(databasePath, maxPages, null) { }
+
+    internal SqliteEventStore(string databasePath, int? maxPages, Action<bool>? commitProbe)
     {
+        if (maxPages is < 16) throw new ArgumentOutOfRangeException(nameof(maxPages));
+        this.maxPages = maxPages;
+        this.commitProbe = commitProbe;
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         if (!Path.IsPathFullyQualified(databasePath)) throw new ArgumentException("A trusted absolute database path is required.");
         connectionString = new SqliteConnectionStringBuilder
@@ -51,15 +58,17 @@ public sealed class SqliteEventStore
         if (value == 0)
         {
             using var schema = Command(db, tx, """
-                CREATE TABLE cursors (scope TEXT PRIMARY KEY, position INTEGER NOT NULL CHECK(position >= 0));
+                CREATE TABLE cursors (scope TEXT PRIMARY KEY, position INTEGER NOT NULL CHECK(position >= 0), discarding INTEGER NOT NULL CHECK(discarding IN (0,1)));
                 CREATE TABLE events (event_key TEXT PRIMARY KEY, scope TEXT NOT NULL, session_id TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL);
                 CREATE TABLE session_counts (scope TEXT NOT NULL, session_id TEXT NOT NULL, event_count INTEGER NOT NULL, PRIMARY KEY(scope, session_id));
                 CREATE TABLE batches (scope TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, fingerprint BLOB NOT NULL, PRIMARY KEY(scope, start, end));
-                PRAGMA user_version = 1;
+                CREATE TABLE ranges (scope TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY(scope,start));
+                CREATE TABLE session_observations (scope TEXT NOT NULL, session_id TEXT NOT NULL, kind TEXT NOT NULL, occurred_ticks INTEGER NOT NULL, position INTEGER NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(scope,session_id));
+                PRAGMA user_version = 2;
                 """);
             schema.ExecuteNonQuery();
         }
-        else if (value != 1) throw new InvalidOperationException("Unsupported storage schema.");
+        else if (value != 2) throw new InvalidOperationException("Unsupported storage schema.");
         tx.Commit();
     }
 
@@ -67,7 +76,7 @@ public sealed class SqliteEventStore
     {
         ArgumentNullException.ThrowIfNull(scope);
         using var db = Open();
-        return ReadCursor(db, null, scope.Key);
+        return ReadCheckpoint(db, null, scope.Key).Offset;
     }
 
     public long GetSessionEventCount(SourceScope scope, AtlasId sessionId)
@@ -79,27 +88,79 @@ public sealed class SqliteEventStore
         return Convert.ToInt64(cmd.ExecuteScalar() ?? 0L);
     }
 
-    public CommitResult Commit(SourceScope scope, long expectedCursor, long nextCursor, IReadOnlyList<AgentEvent> events)
+    public SourceCheckpoint GetCheckpoint(SourceScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        using var db = Open();
+        return ReadCheckpoint(db,null,scope.Key);
+    }
+
+    public IReadOnlyList<SourceRange> GetRanges(SourceScope scope, long from, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (from < 0 || limit is < 1 or > 4096) throw new ArgumentOutOfRangeException(nameof(limit));
+        using var db = Open();
+        using var cmd = Command(db,null,"SELECT start,end,kind FROM ranges WHERE scope=$s AND start >= $a ORDER BY start LIMIT $n;",("$s",scope.Key),("$a",from),("$n",limit));
+        using var reader=cmd.ExecuteReader();
+        var result=new List<SourceRange>();
+        while(reader.Read()) result.Add(new(reader.GetInt64(0),reader.GetInt64(1),(RangeKind)reader.GetInt32(2)));
+        return result.AsReadOnly();
+    }
+
+    public SessionObservation? GetSessionObservation(SourceScope scope, AtlasId session)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(session);
+        using var db=Open();
+        using var cmd=Command(db,null,"SELECT kind,occurred_ticks,position,evidence FROM session_observations WHERE scope=$s AND session_id=$i;",("$s",scope.Key),("$i",session.ToString()));
+        using var reader=cmd.ExecuteReader();
+        return reader.Read() ? new(reader.GetString(0),new DateTimeOffset(reader.GetInt64(1),TimeSpan.Zero),reader.GetInt64(2),reader.GetString(3)) : null;
+    }
+
+    public CommitResult Commit(SourceScope scope, SourceCheckpoint expected, SourceCheckpoint next,
+        IReadOnlyList<AgentEvent> events, IReadOnlyList<SourceRange> coverage)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(events);
-        if (expectedCursor < 0 || nextCursor <= expectedCursor) throw new ArgumentException("Invalid source range.");
-        if (events.Count is < 1 or > MaxEvents) throw new ArgumentException("Batch event count outside bounds.");
+        ArgumentNullException.ThrowIfNull(coverage);
+        var expectedCursor=expected.Offset; var nextCursor=next.Offset;
+        if (expectedCursor < 0 || nextCursor <= expectedCursor || (expectedCursor==0 && expected.DiscardingOversizedRecord))
+            throw new ArgumentException("Invalid source range.");
+        if (nextCursor-expectedCursor > 16L*1024*1024 || events.Count > MaxEvents || coverage.Count is < 1 or > 4096)
+            throw new ArgumentException("Batch outside bounds.");
         var snapshot = events.ToArray();
-        if (snapshot.Length is < 1 or > MaxEvents) throw new ArgumentException("Batch event count outside bounds.");
-        long previous = -1;
+        var ranges = coverage.ToArray();
+        if (snapshot.Length > MaxEvents || ranges.Length is < 1 or > 4096) throw new ArgumentException("Batch outside bounds.");
+        long position=expectedCursor;
+        int accepted=0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(new byte[]{expected.DiscardingOversizedRecord?(byte)1:(byte)0,next.DiscardingOversizedRecord?(byte)1:(byte)0});
+        foreach(var range in ranges)
+        {
+            if (range is null || !Enum.IsDefined(range.Kind) || range.Start!=position || range.End<=range.Start || range.End>nextCursor)
+                throw new ArgumentException("Coverage must be contiguous and bounded.");
+            position=range.End;
+            if (range.Kind==RangeKind.Event)
+            {
+                if(accepted>=snapshot.Length || snapshot[accepted]?.Key.Position!=range.Start)
+                    throw new ArgumentException("Accepted range must match normalized event position.");
+                accepted++;
+            }
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(FormattableString.Invariant($"{range.Start}|{range.End}|{(int)range.Kind}\n")));
+        }
+        if (position!=nextCursor || accepted!=snapshot.Length ||
+            (expected.DiscardingOversizedRecord && ranges[0].Kind!=RangeKind.OversizedRecord) ||
+            (next.DiscardingOversizedRecord && ranges[^1].Kind!=RangeKind.OversizedRecord))
+            throw new ArgumentException("Incomplete coverage or discard state.");
         var rows = new List<(AgentEvent Event, byte[] Payload)>(snapshot.Length);
         foreach (var value in snapshot)
         {
-            if (value is null || !scope.Contains(value.Key) || value.Key.Position < expectedCursor ||
-                value.Key.Position >= nextCursor || value.Key.Position <= previous)
-                throw new ArgumentException("Event identity, order or position is outside the source range.");
-            previous = value.Key.Position;
+            if (value is null || !scope.Contains(value.Key)) throw new ArgumentException("Event identity outside source scope.");
             var dto = EventNormalizer.ToContract(value);
             var payload = EventJson.Serialize(dto);
             if (payload.Length > EventJson.MaxBytes) throw new ArgumentException("Metadata exceeds storage bound.");
-            // Retry may use a new ingestion clock. The first committed ingestion timestamp wins.
             hash.AppendData(EventJson.Serialize(dto with { IngestedAt = DateTimeOffset.UnixEpoch }));
             hash.AppendData(new byte[] { 10 });
             rows.Add((value, payload));
@@ -108,14 +169,14 @@ public sealed class SqliteEventStore
         var key = scope.Key;
         using var db = Open();
         using var tx = db.BeginTransaction(deferred: false);
-        var cursor = ReadCursor(db, tx, key);
+        var cursor = ReadCheckpoint(db, tx, key);
         using (var lookup = Command(db, tx, "SELECT fingerprint FROM batches WHERE scope=$s AND start=$a AND end=$b;",
                    ("$s",key),("$a",expectedCursor),("$b",nextCursor)))
         {
             if (lookup.ExecuteScalar() is byte[] stored)
-                return new(CryptographicOperations.FixedTimeEquals(stored, fingerprint) ? CommitStatus.Replayed : CommitStatus.ConflictingReplay, cursor);
+                return new(CryptographicOperations.FixedTimeEquals(stored, fingerprint) ? CommitStatus.Replayed : CommitStatus.ConflictingReplay, cursor.Offset,cursor.DiscardingOversizedRecord);
         }
-        if (cursor != expectedCursor) return new(CommitStatus.StaleCursor, cursor);
+        if (cursor != expected) return new(CommitStatus.StaleCursor, cursor.Offset,cursor.DiscardingOversizedRecord);
         foreach (var (value, payload) in rows)
         {
             var session = value.Key.Session.SessionId.ToString();
@@ -127,17 +188,35 @@ public sealed class SqliteEventStore
                 ON CONFLICT(scope,session_id) DO UPDATE SET event_count=event_count+1;
                 """,("$s",key),("$i",session));
             projection.ExecuteNonQuery();
+            // Only explicit source times contribute to a latest observation; absence is not completion.
+            if(value.Times.OccurredAt is { } time && value.Kind is EventKind.SessionStarted or EventKind.SessionIdle or EventKind.SessionStopped)
+            {
+                var dto=EventNormalizer.ToContract(value);
+                using var observation=Command(db,tx,"""
+                    INSERT INTO session_observations VALUES ($s,$i,$k,$t,$p,$e)
+                    ON CONFLICT(scope,session_id) DO UPDATE SET kind=excluded.kind,occurred_ticks=excluded.occurred_ticks,position=excluded.position,evidence=excluded.evidence
+                    WHERE excluded.occurred_ticks > occurred_ticks OR (excluded.occurred_ticks=occurred_ticks AND excluded.position>position);
+                    """,("$s",key),("$i",session),("$k",dto.Kind),("$t",time.UtcTicks),("$p",value.Key.Position),("$e",dto.Evidence));
+                observation.ExecuteNonQuery();
+            }
+        }
+        foreach(var range in ranges)
+        {
+            using var insert=Command(db,tx,"INSERT INTO ranges VALUES ($s,$a,$b,$k);",("$s",key),("$a",range.Start),("$b",range.End),("$k",(int)range.Kind));
+            insert.ExecuteNonQuery();
         }
         using (var receipt = Command(db, tx, "INSERT INTO batches VALUES ($s,$a,$b,$f);",
             ("$s",key),("$a",expectedCursor),("$b",nextCursor),("$f",fingerprint)))
             receipt.ExecuteNonQuery();
         using (var advance = Command(db, tx, """
-            INSERT INTO cursors VALUES ($s,$p)
-            ON CONFLICT(scope) DO UPDATE SET position=excluded.position;
-            """,("$s",key),("$p",nextCursor)))
+            INSERT INTO cursors VALUES ($s,$p,$d)
+            ON CONFLICT(scope) DO UPDATE SET position=excluded.position,discarding=excluded.discarding;
+            """,("$s",key),("$p",nextCursor),("$d",next.DiscardingOversizedRecord?1:0)))
             advance.ExecuteNonQuery();
+        commitProbe?.Invoke(false);
         tx.Commit();
-        return new(CommitStatus.Committed,nextCursor);
+        commitProbe?.Invoke(true);
+        return new(CommitStatus.Committed,nextCursor,next.DiscardingOversizedRecord);
     }
 
     private SqliteConnection Open()
@@ -148,15 +227,21 @@ public sealed class SqliteEventStore
             db.Open();
             using var cmd = Command(db,null,"PRAGMA synchronous=FULL;");
             cmd.ExecuteNonQuery();
+            if(maxPages is { } pages)
+            {
+                using var quota=Command(db,null,FormattableString.Invariant($"PRAGMA max_page_count={pages};"));
+                if(Convert.ToInt64(quota.ExecuteScalar())!=pages) throw new InvalidOperationException("Storage already exceeds page quota.");
+            }
             return db;
         }
         catch { db.Dispose(); throw; }
     }
 
-    private static long ReadCursor(SqliteConnection db, SqliteTransaction? tx, string key)
+    private static SourceCheckpoint ReadCheckpoint(SqliteConnection db, SqliteTransaction? tx, string key)
     {
-        using var cmd = Command(db,tx,"SELECT position FROM cursors WHERE scope=$s;",("$s",key));
-        return Convert.ToInt64(cmd.ExecuteScalar() ?? 0L);
+        using var cmd = Command(db,tx,"SELECT position,discarding FROM cursors WHERE scope=$s;",("$s",key));
+        using var reader=cmd.ExecuteReader();
+        return reader.Read()? new(reader.GetInt64(0),reader.GetInt32(1)!=0):new(0);
     }
 
     private static SqliteCommand Command(SqliteConnection db, SqliteTransaction? tx, string sql, params (string Name, object Value)[] values)
