@@ -1,0 +1,9 @@
+# FS-01 — bounded project metadata monitoring first slice
+
+Base: provisional EVT-01 40c76e4; no change to MON-02, shared solution, prior modules or OS watch limits.
+
+Owner supplies an authorized absolute root. Enumerate a bounded directory/entry/depth budget, reject symlink/reparse root components and skip linked children and excluded names before descending or registering. Nonrecursive FileSystemWatcher instances are hints only. Coalesce notifications to one dirty flag, not an unbounded path queue. Refresh scans, reconciles watcher topology, scans again, and compares complete metadata snapshots. Errors/overflow discard watchers and require a complete reconciliation; an incomplete scan publishes no deletions and preserves the prior complete snapshot. Native registration failure falls back to explicitly reported polling-only mode. No file content or agent attribution. Rename is deliberately delete/create evidence, not inferred identity.
+
+Five local integration cases pass: real watcher hint and create/modify/rename/delete; 40 excluded nested directories with only two registered watchers; linked directory rejection; simulated overflow recovery; budget failure with no false deletion and recovery. Use locked restore and dotnet test on the dedicated project.
+
+Limits: portable path-based directory enumeration/registration assumes owner-controlled directory topology; it is not an adversarial concurrent rename/mount containment proof. Native watchers can coalesce or miss transient events; metadata changes preserving size/timestamps can be missed; refresh must be scheduled periodically by composition. Relative path names are authorized local metadata, not automatically persisted or exported. Pending: secure native directory identity and race qualification, actual OS overflow/resource-failure fixtures, periodic lifecycle/debounce and event integration, privacy review, cross-platform CI and independent review. No completion claim.
