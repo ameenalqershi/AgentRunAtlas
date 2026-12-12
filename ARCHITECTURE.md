@@ -9,3 +9,11 @@ Trust boundaries: local loopback default; host/origin checks plus scoped auth fo
 Future distributed Node/Hub uses authenticated enrollment and durable outbox/ACK, no change to domain contract without versioning. Future coordination is a separate application module with lease/revision/approval receipts; monitoring remains read-only.
 Tests: architecture reference-direction tests, unit lifecycle/parser, integration SQLite and provider fixtures, security boundaries, E2E local preview, independent cross-platform CI.
 This review branch contains Domain identities/lifecycles/events, versioned Contracts, Application normalization, the Runtime bounded JSONL reader, native source confinement, SQLite storage and the normalized-reader bridge. Codex discovery/mapping uses a provider-local metadata journal to persist its multi-effect context and reader cursor; publishing those effects into the shared store requires a downstream identity/consumer contract. See [the event contract](docs/engineering/event-contract.md), [reader recovery](docs/engineering/reader-sqlite-recovery.md) and [Codex checkpoint](docs/engineering/codex-rollouts.md). A composed monitoring host and UI are not implemented on this branch. Other task PRs remain independently reviewable. Names and framework choices beyond the local preview (mobile, desktop) need ADR and real qualification.
+
+MON-01 adds a provider-neutral session reducer to Runtime and an outer Monitoring
+composition module. Monitoring consumes authenticated Claude/Codex journal receipts
+and atomically saves projection, deduplication and consumer positions in private
+SQLite storage. Runtime retains its Domain-only dependency direction. The scheduler
+has explicit feed and page limits. Source catalogs authorize every file open, and
+the host controls polling, source ordering and historical/live observation. Shared
+EVT/API publication remains a separate integration step. See [session monitoring](docs/engineering/session-monitoring.md).

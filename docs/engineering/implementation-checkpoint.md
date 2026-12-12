@@ -1,5 +1,26 @@
 # Implementation checkpoint
 
+## Current MON-01 checkpoint
+
+PR [#76](https://github.com/ameenalqershi/AgentRunAtlas/pull/76) continues the existing
+session-monitor branch from `350c2d5`. It builds on Codex PR #75 and the previously
+integrated Claude metadata dependency. Increment `0be785e` adds transactional monitor
+storage. Increment `c201710` adds committed provider consumption, bounded scheduling,
+authorized source pumping and process-termination recovery. Both increments passed
+all eight CI workflows on Linux, Windows and macOS.
+
+The next correction gives each work item its own live observation time. A regression
+test reproduced stale/historical work appearing active when unrelated work resumed.
+The corrected local suite passes 75 unit cases, including six monitoring scenarios,
+and seven monitoring integration cases. CI evidence for the final revision belongs
+in PR #76 and issue #9. The [monitoring contract](session-monitoring.md) contains
+composition, bounds and limitations.
+
+The next implementation step is host composition with the existing API-01 work,
+authorized project registration and CLI-01 lifecycle. Independent review and
+prerequisite acceptance remain open. This checkpoint does not qualify a runnable
+release. Earlier checkpoints below preserve their original implementation history.
+
 ## Scope and baseline
 
 DOM-01 (#8), FND-02 (#64), and the executable dependency boundary in ARC-02 (#3).

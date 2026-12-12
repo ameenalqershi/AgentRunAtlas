@@ -21,7 +21,7 @@ public sealed record MonitorEvent(AtlasId Id, MonitorSignal Signal, DateTimeOffs
     SessionKey? Parent = null, SessionKey? ForkedFrom = null, bool InferredTurn = false);
 public sealed record MonitoredWork(MonitoredWorkKind Kind, AtlasId Id, ObservedWorkStatus ReportedStatus,
     AtlasId? RunId, AtlasId? TurnId, DateTimeOffset? SourceAt, DateTimeOffset ObservedAt,
-    bool Detached = false, bool InferredIdentity = false, bool TerminalSeen = false);
+    bool Detached = false, bool InferredIdentity = false, bool TerminalSeen = false, DateTimeOffset? LastActivityAt = null);
 public sealed record SessionProjectionState(SessionKey Session, ObservedSessionStatus ReportedStatus,
     SessionKey? Parent, SessionKey? ForkedFrom, AtlasId? CurrentRun, AtlasId? CurrentTurn, AtlasId? CurrentTurnFeed,
     DateTimeOffset? LastObservedAt, DateTimeOffset? LastActivityAt, DateTimeOffset? LastSourceAt,
@@ -53,6 +53,8 @@ public static class SessionProjection
         if (state.Work.Count > MaxWorkItems) throw new InvalidDataException("Monitor work budget exceeded.");
         var sourceAt = observation.SourceAt?.ToUniversalTime();
         bool retrospective = sourceAt is { } incoming && state.LastSourceAt is { } latest && incoming < latest;
+        bool clockRegressed = state.LastObservedAt is { } last && observedAt < last;
+        bool freshActivity = !historical && !clockRegressed && !retrospective;
         var next = state with { LastObservedAt = Later(state.LastObservedAt, observedAt) };
         SessionProjectionState Late() => next with { LateEvents = checked(state.LateEvents + 1) };
         var signal = observation.Signal;
@@ -103,7 +105,8 @@ public static class SessionProjection
             var item = new MonitoredWork(entity, id, status, observation.RunId ?? prior?.RunId,
                 attributedTurn, sourceAt ?? prior?.SourceAt, observedAt,
                 signal == MonitorSignal.SubagentDetached || prior?.Detached == true,
-                observation.InferredTurn || prior?.InferredIdentity == true, terminalSeen);
+                observation.InferredTurn || prior?.InferredIdentity == true, terminalSeen,
+                freshActivity ? observedAt : prior?.LastActivityAt);
             work[(entity, id)] = item;
             if (signal == MonitorSignal.RunStarted && !retrospective) next = next with { CurrentRun = id };
             if (signal == MonitorSignal.TurnStarted && !retrospective)
@@ -152,12 +155,11 @@ public static class SessionProjection
             case MonitorSignal.Unknown:
                 return next; // Unsupported events do not count as activity or completion.
         }
-        bool clockRegressed = state.LastObservedAt is { } last && observedAt < last;
         return next with
         {
             Work = work.Values.OrderBy(w => w.Kind).ThenBy(w => w.Id.Value).ToArray(),
             LastSourceAt = sourceAt is { } source ? Later(state.LastSourceAt, source) : state.LastSourceAt,
-            LastActivityAt = historical || clockRegressed || retrospective ? state.LastActivityAt : observedAt
+            LastActivityAt = freshActivity ? observedAt : state.LastActivityAt
         };
     }
 
@@ -170,7 +172,9 @@ public static class SessionProjection
         bool current = freshness == ObservationFreshness.Current;
         var status = state.ReportedStatus == ObservedSessionStatus.Ended || current ? state.ReportedStatus : ObservedSessionStatus.Unknown;
         var work = state.Work.Select(w => new MonitoredWorkView(w,
-            current || Terminal(w.ReportedStatus) ? w.ReportedStatus : ObservedWorkStatus.Unknown)).ToArray();
+            Terminal(w.ReportedStatus) || current && w.LastActivityAt is { } activity && now >= activity &&
+                now >= w.ObservedAt && now - activity < staleAfter
+                ? w.ReportedStatus : ObservedWorkStatus.Unknown)).ToArray();
         return new(state.Session, status, freshness, state.Parent, state.ForkedFrom, state.LastActivityAt, state.LateEvents, work);
     }
 

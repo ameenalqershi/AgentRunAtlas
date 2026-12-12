@@ -89,4 +89,39 @@ public sealed class SessionMonitoringScenarios
         state = Apply(state, MonitorSignal.SubagentEnded, 5, call: child);
         Assert.Equal(ObservedWorkStatus.Ended, state.Work.Single(x => x.Kind == MonitoredWorkKind.Subagent).ReportedStatus);
     }
+
+    [Fact]
+    public void Fresh_activity_does_not_refresh_unrelated_historical_or_stale_work()
+    {
+        var oldTurn = Id(); var liveTurn = Id(); var laterTurn = Id();
+        var state = SessionProjection.Apply(SessionProjectionState.Discovered(session), feed,
+            new(Id(), MonitorSignal.TurnStarted, Now, TurnId: oldTurn), Now, historical: true);
+        state = Apply(state, MonitorSignal.TurnStarted, 1, turn: liveTurn);
+        var view = SessionProjection.View(state, Now.AddSeconds(2), TimeSpan.FromMinutes(1));
+        Assert.Equal(ObservedWorkStatus.Unknown, view.Work.Single(w => w.Report.Id == oldTurn).Status);
+        Assert.Equal(ObservedWorkStatus.Running, view.Work.Single(w => w.Report.Id == liveTurn).Status);
+        state = Apply(state, MonitorSignal.TurnStarted, 120, turn: laterTurn);
+        view = SessionProjection.View(state, Now.AddSeconds(121), TimeSpan.FromMinutes(1));
+        Assert.Equal(ObservedSessionStatus.Active, view.Status);
+        Assert.Equal(ObservedWorkStatus.Unknown, view.Work.Single(w => w.Report.Id == liveTurn).Status);
+        Assert.Equal(ObservedWorkStatus.Running, view.Work.Single(w => w.Report.Id == laterTurn).Status);
+    }
+
+    [Fact]
+    public void Inferred_tool_results_keep_original_turn_and_turn_stop_is_confined_to_its_feed()
+    {
+        var oldTurn = Id(); var newTurn = Id(); var call = Id();
+        var state = Apply(SessionProjectionState.Discovered(session), MonitorSignal.TurnStarted, 0, turn: oldTurn);
+        state = SessionProjection.Apply(state, feed, new(Id(), MonitorSignal.ToolStarted, Now, CallId: call, InferredTurn: true), Now);
+        state = Apply(state, MonitorSignal.TurnStarted, 1, turn: newTurn);
+        state = SessionProjection.Apply(state, feed, new(Id(), MonitorSignal.ToolCompleted, Now.AddSeconds(2), CallId: call, InferredTurn: true), Now.AddSeconds(2));
+        Assert.Equal(oldTurn, state.Work.Single(w => w.Id == call).TurnId);
+        Assert.Equal(newTurn, state.CurrentTurn);
+        state = SessionProjection.Apply(state, Id(), new(Id(), MonitorSignal.TurnStopped, InferredTurn: true), Now.AddSeconds(3));
+        Assert.Equal(newTurn, state.CurrentTurn);
+        Assert.Equal(ObservedWorkStatus.Running, state.Work.Single(w => w.Id == newTurn).ReportedStatus);
+        state = SessionProjection.Apply(state, feed, new(Id(), MonitorSignal.TurnInterrupted, InferredTurn: true), Now.AddSeconds(4));
+        Assert.Null(state.CurrentTurn);
+        Assert.Equal(ObservedWorkStatus.Interrupted, state.Work.Single(w => w.Id == newTurn).ReportedStatus);
+    }
 }

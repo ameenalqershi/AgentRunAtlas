@@ -31,6 +31,12 @@ used only to avoid regressing known reports. A backward host clock is visible as
 uncertainty. The reducer retains at most 512 work items per session and stops at
 capacity instead of silently evicting evidence. Archival is separate work.
 
+Each work item has its own last live observation time. Fresh activity in a different
+turn cannot make historical or stale work appear running again. A regression scenario
+first reproduced the incorrect revival and now verifies both historical and stale
+work alongside fresh activity. Inferred tool results retain their original turn even
+after another turn starts, and a feed cannot close another feed's inferred turn.
+
 The core checkpoint `350c2d5` passes four focused scenarios for Stop/SessionEnd,
 timeouts, history/resume/clock movement, late events and detached subagent/parent scope.
 
@@ -58,6 +64,9 @@ round-robin with a page budget. Initial catch-up defaults to historical observat
 The host explicitly selects live observation after catch-up and controls polling
 cadence. Cancellation leaves the last committed position available for restart.
 Feed IDs bind to the private provider journal scope and approved root.
+Deduplication compares normalized event IDs within the full session scope. Claude
+currently scopes those IDs to source generation, so copied history in a replacement
+source remains separate evidence. Hook/log correlation needs the ADP-03 contract.
 
 `AuthorizedSourcePump` reads one bounded batch from an existing authorized catalog.
 It rechecks native identity on every content open. Codex commits the entire reader
@@ -86,3 +95,30 @@ independent review or an end-to-end product release.
 
 Run the durable scenarios with
 `dotnet test tests/integration/AgentRunAtlas.Monitoring.Tests/AgentRunAtlas.Monitoring.Tests.csproj -c Release`.
+
+The final local verification passes 75 unit cases, including six monitoring cases,
+and seven integration cases. CI for each exact revision is linked in PR #76 and #9.
+
+## Host composition
+
+The following fragment assumes a catalog that was constructed with explicit owner
+authorization, a discovered source and provisioned private paths and key. Repeat
+bounded reads while processing backlog, then let the host control polling cadence.
+
+```csharp
+await AuthorizedSourcePump.CodexAsync(catalog, source.Generation, privateJournal, cancellationToken);
+using var journal = catalog.CreateJournal(source.Generation, privateJournal);
+using var store = new SessionMonitorStore(privateMonitorDatabase, ownerKey);
+var feed = CommittedProviderFeed.Codex(journal);
+var scheduler = new MonitorScheduler(store, [feed]);
+var result = scheduler.Drain(clock.GetUtcNow(), pageBudget: 32, historical: true,
+    cancellationToken: cancellationToken);
+var view = store.Read(feed.Session, clock.GetUtcNow(), TimeSpan.FromMinutes(1));
+```
+
+Create Claude journals through `ClaudeSourceCatalog.CreateJournal` and wrap them with
+`CommittedProviderFeed.Claude`. Retain the same private key and authorized scope across
+restarts. Recreate the scheduler freely, since its durable positions belong to the
+store. A host may request live observation after completing historical catch-up.
+`BudgetReached` means the caller should allow another bounded pass, and does not
+prove that more data exists.
