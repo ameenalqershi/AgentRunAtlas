@@ -1,12 +1,12 @@
 # Preliminary feature parity matrix — AgentTrail
 Reference SHA: 3785d4ea62ca58b9ded853b2e4c3b99f12c02c97
-Status: partial draft based on inspection of the repository tree, functions and selected code. No implementation or verification exists in AgentRunAtlas. The task IDs below correspond to actual work cards. The matrix remains incomplete; passing the reference project's test suite does not establish our parity.
+Status: partial draft based on inspection of the repository tree, functions and selected code. Selected rows now link our implementation evidence; other rows retain the original planning baseline and do not summarize concurrent task PRs. No row is independently accepted as full parity. The task IDs below correspond to actual work cards. The matrix remains incomplete; passing the reference project's test suite does not establish our parity.
 
 | ID | Operation | Source reference | Input → output | Proposed AgentRunAtlas implementation | Acceptance test | Task | Status |
 |---|---|---|---|---|---|---|---|
 | PAR-001 | Claude session discovery | bin/lib/claude.mjs:119,174 | projects JSONL → metadata/effects | Claude adapter + bounded discovery | synthetic discovery/restart | ADP-01 | Not implemented |
-| PAR-002 | Codex discovery | bin/lib/codex.mjs:140,174 | sessions JSONL → metadata/effects | Codex adapter | resumed session across days | ADP-02 | Not implemented |
-| PAR-003 | Bounded log tailing | bin/lib/logtail.mjs:6,34 | file + offset → complete records | bounded streaming reader with persistent cursor | partial/truncate/oversize/duplicate | MON-02 | Not implemented |
+| PAR-002 | Codex discovery | bin/lib/codex.mjs:140,174 | sessions JSONL → metadata/effects | Codex adapter | resumed session across days | ADP-02 | [PR #75](https://github.com/ameenalqershi/AgentRunAtlas/pull/75), durable provider journal at 50bab75; [scenario evidence](../../engineering/codex-rollouts.md), independent review pending |
+| PAR-003 | Bounded log tailing | bin/lib/logtail.mjs:6,34 | file + offset → complete records | bounded streaming reader with persistent cursor | partial/truncate/oversize/duplicate | MON-02 | [PR #66](https://github.com/ameenalqershi/AgentRunAtlas/pull/66) at 66d0dfe and [PR #74](https://github.com/ameenalqershi/AgentRunAtlas/pull/74) at 5a3e657, functional CI passed on three platforms; independent review pending |
 | PAR-004 | Claude task results | bin/lib/tasks.mjs:88,114 | confirmed tool result → todo list | confirmed task projection | failed response leaves list intact | ADP-01 | Not implemented |
 | PAR-005 | hook ingress | bin/agenttrail.mjs:298,1020 | local hook JSON → run activity | authenticated generic ingestion + opt-in legacy bridge | schema, replay, reject | ADP-03 | Not implemented |
 | PAR-006 | pi relay | integrations/pi/index.js | lifecycle/tool events → hook | provider extension + opt-in | relay fixture, timeout | ADP-04 | Not implemented |

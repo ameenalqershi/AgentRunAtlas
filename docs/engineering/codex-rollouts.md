@@ -81,3 +81,9 @@ new source generation, not resetting an existing committed cursor.
 Relevant evidence: `ProviderScenarios.cs` and `DurableScenarios.cs` exercise real file
 handles, the production reader, production mapper and SQLite. This is implementation
 evidence; independent review and authorized merge are still pending.
+
+At `50bab7592da3d850b637a17cf8235105815b4a39`, all six validation workflows passed
+on Linux, Windows and macOS, including [Codex scenarios](https://github.com/ameenalqershi/AgentRunAtlas/actions/runs/49026894439).
+The following correction also rejects malformed escaped Unicode as a provider gap,
+while keeping resource-capacity exceptions distinct. The existing malformed-input
+scenario covers this case; the suite still contains six focused scenarios.

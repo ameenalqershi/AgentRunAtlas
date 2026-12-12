@@ -20,6 +20,10 @@ public sealed record CodexEffect(AtlasId Id, CodexEffectKind Kind, DateTimeOffse
     public EvidenceKind Evidence => EvidenceKind.Reported;
 }
 public sealed record CodexRow(CodexRowStatus Status, IReadOnlyList<CodexEffect> Effects, string? Diagnostic = null);
+public sealed class CodexCapacityException : InvalidOperationException
+{
+    public CodexCapacityException() : base("Codex pending-call capacity reached.") { }
+}
 internal sealed record CodexPending(AtlasId? Turn, bool Patch);
 internal sealed record CodexState(bool Authorized, AtlasId? Turn, Dictionary<string, CodexPending> Pending)
 {
@@ -140,7 +144,7 @@ public sealed class CodexAdapter : IDisposable
                     bool patch = Text(payload, "type") == "patch_apply_begin" || Text(payload, "name") == "apply_patch";
                     if (!next.Pending.ContainsKey(call.ToString()))
                     {
-                        if (next.Pending.Count >= MaxPendingCalls) throw new InvalidOperationException("Codex pending-call capacity reached.");
+                        if (next.Pending.Count >= MaxPendingCalls) throw new CodexCapacityException();
                         next.Pending.Add(call.ToString(), new(turn, patch));
                         Emit(patch ? CodexEffectKind.PatchStarted : CodexEffectKind.ToolStarted, turn, call, semantic: call.ToString());
                     }
@@ -173,7 +177,8 @@ public sealed class CodexAdapter : IDisposable
                 state = next;
                 return new(CodexRowStatus.Accepted, effects.AsReadOnly());
             }
-            catch (Exception ex) when (ex is JsonException or DecoderFallbackException or FormatException or ArgumentException)
+            catch (Exception ex) when (ex is not CodexCapacityException &&
+                ex is JsonException or DecoderFallbackException or FormatException or ArgumentException or InvalidOperationException)
             { return Rejected("invalid-json"); }
         }
     }

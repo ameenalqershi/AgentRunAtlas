@@ -104,6 +104,9 @@ public sealed partial class ProviderScenarios
         var truncated = await new IncrementalJsonlReader().ReadBatchAsync(shortened, generation, reopened.ReadCursor(generation));
         Assert.True(truncated.RequiresNewGeneration);
         await Assert.ThrowsAsync<SourceGenerationRequiredException>(async () => await reopened.CommitAsync(truncated));
+        using var parser = Adapter(); parser.Read(Meta(), generation, 0);
+        var invalidUnicode = Encoding.UTF8.GetBytes("{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"\\uD800\"}}");
+        Assert.Equal(CodexRowStatus.Rejected, parser.Read(invalidUnicode, generation, 100).Status);
     }
 
     [Fact]
