@@ -1,0 +1,198 @@
+using AgentRunAtlas.Domain;
+
+namespace AgentRunAtlas.Runtime.Monitoring;
+
+public enum ObservedSessionStatus { Discovered, Active, Idle, Unknown, Ended }
+public enum ObservedWorkStatus { Unknown, Running, Waiting, Completed, Failed, Interrupted, Ended }
+public enum MonitoredWorkKind { Run, Turn, Tool, Subagent }
+public enum ObservationFreshness { Current, Historical, Stale, ClockUncertain }
+public enum MonitorSignal
+{
+    SessionObserved, SessionResumed, SessionEnded, ContextObserved,
+    RunStarted, RunCompleted, RunFailed, TurnStarted, TurnCompleted, TurnFailed, TurnInterrupted, TurnStopped,
+    ToolStarted, ToolCompleted, ToolFailed, ToolUnknown,
+    SubagentStarted, SubagentDetached, SubagentEnded, SubagentUnknown, ScopeLost, SourceGap, Unknown
+}
+
+/// <summary>Normalized metadata from a committed provider receipt, never a raw payload.
+/// An inferred turn ID identifies an observation, not a provider-native turn.</summary>
+public sealed record MonitorEvent(AtlasId Id, MonitorSignal Signal, DateTimeOffset? SourceAt = null,
+    AtlasId? RunId = null, AtlasId? TurnId = null, AtlasId? CallId = null,
+    SessionKey? Parent = null, SessionKey? ForkedFrom = null, bool InferredTurn = false);
+public sealed record MonitoredWork(MonitoredWorkKind Kind, AtlasId Id, ObservedWorkStatus ReportedStatus,
+    AtlasId? RunId, AtlasId? TurnId, DateTimeOffset? SourceAt, DateTimeOffset ObservedAt,
+    bool Detached = false, bool InferredIdentity = false, bool TerminalSeen = false);
+public sealed record SessionProjectionState(SessionKey Session, ObservedSessionStatus ReportedStatus,
+    SessionKey? Parent, SessionKey? ForkedFrom, AtlasId? CurrentRun, AtlasId? CurrentTurn, AtlasId? CurrentTurnFeed,
+    DateTimeOffset? LastObservedAt, DateTimeOffset? LastActivityAt, DateTimeOffset? LastSourceAt,
+    long LateEvents, IReadOnlyList<MonitoredWork> Work)
+{
+    public static SessionProjectionState Discovered(SessionKey session) =>
+        new(session, ObservedSessionStatus.Discovered, null, null, null, null, null, null, null, null, 0, []);
+}
+public sealed record MonitoredWorkView(MonitoredWork Report, ObservedWorkStatus Status);
+public sealed record SessionMonitorView(SessionKey Session, ObservedSessionStatus Status, ObservationFreshness Freshness,
+    SessionKey? Parent, SessionKey? ForkedFrom, DateTimeOffset? LastActivityAt, long LateEvents, IReadOnlyList<MonitoredWorkView> Work)
+{
+    public EvidenceKind Evidence => EvidenceKind.Reported;
+}
+
+/// <summary>Pure, bounded projection. Persistence must deduplicate event IDs and commit
+/// this state with its consumer cursor. Provider time never drives host inactivity time.</summary>
+public static class SessionProjection
+{
+    public const int MaxWorkItems = 512;
+    public static SessionProjectionState Apply(SessionProjectionState state, AtlasId feed, MonitorEvent observation,
+        DateTimeOffset observedAt, bool historical = false)
+    {
+        ArgumentNullException.ThrowIfNull(state); ArgumentNullException.ThrowIfNull(feed); ArgumentNullException.ThrowIfNull(observation);
+        if (observation.Id is null || !Enum.IsDefined(observation.Signal) || observedAt == default || observation.SourceAt == default(DateTimeOffset))
+            throw new ArgumentException("Explicit normalized observation required.");
+        ValidateLink(state.Session, observation.Parent); ValidateLink(state.Session, observation.ForkedFrom);
+        observedAt = observedAt.ToUniversalTime();
+        if (state.Work.Count > MaxWorkItems) throw new InvalidDataException("Monitor work budget exceeded.");
+        var sourceAt = observation.SourceAt?.ToUniversalTime();
+        bool retrospective = sourceAt is { } incoming && state.LastSourceAt is { } latest && incoming < latest;
+        var next = state with { LastObservedAt = Later(state.LastObservedAt, observedAt) };
+        SessionProjectionState Late() => next with { LateEvents = checked(state.LateEvents + 1) };
+        var signal = observation.Signal;
+        if (state.ReportedStatus == ObservedSessionStatus.Ended && signal is not
+            (MonitorSignal.SessionResumed or MonitorSignal.SessionObserved or MonitorSignal.SessionEnded)) return Late();
+        if (signal is MonitorSignal.SessionEnded or MonitorSignal.SessionResumed or MonitorSignal.ContextObserved &&
+            sourceAt is { } timestamp && state.LastSourceAt is { } previous && timestamp < previous) return Late();
+
+        var work = state.Work.ToDictionary(w => (w.Kind, w.Id));
+        var kind = Kind(signal);
+        AtlasId? id = kind switch
+        {
+            MonitoredWorkKind.Run => observation.RunId,
+            MonitoredWorkKind.Turn => observation.TurnId,
+            MonitoredWorkKind.Tool or MonitoredWorkKind.Subagent => observation.CallId,
+            _ => null
+        };
+        // Stop is a turn boundary. A legacy provider may have only the currently
+        // observed turn, and may close it only from the same authorized feed.
+        if (signal == MonitorSignal.TurnStopped && id is null && state.CurrentTurnFeed == feed) id = state.CurrentTurn;
+        if (kind is { } entity)
+        {
+            if (id is null)
+            {
+                if (signal is not (MonitorSignal.TurnStopped or MonitorSignal.TurnInterrupted or MonitorSignal.TurnCompleted))
+                    throw new ArgumentException("Work observation requires its own identity.");
+                return next with { ReportedStatus = ObservedSessionStatus.Unknown };
+            }
+            work.TryGetValue((entity, id), out var prior);
+            var status = Status(signal);
+            if (prior is not null)
+            {
+                if (sourceAt is { } at && prior.SourceAt is { } old && at < old) return Late();
+                if (prior.TerminalSeen)
+                {
+                    // Starts, ambiguous outputs and repeated terminals cannot revive work.
+                    if (!Terminal(status) || status == prior.ReportedStatus) return Late();
+                    status = ObservedWorkStatus.Unknown; // Contradictory terminal reports are explicit uncertainty.
+                }
+            }
+            else if (work.Count >= MaxWorkItems) throw new InvalidOperationException("Monitor capacity reached; archive before continuing.");
+            bool terminalSeen = prior?.TerminalSeen == true || Terminal(status);
+            if (prior is null && retrospective && status == ObservedWorkStatus.Running) status = ObservedWorkStatus.Unknown;
+            var item = new MonitoredWork(entity, id, status, observation.RunId ?? prior?.RunId,
+                observation.TurnId ?? prior?.TurnId, sourceAt ?? prior?.SourceAt, observedAt,
+                signal == MonitorSignal.SubagentDetached || prior?.Detached == true,
+                observation.InferredTurn || prior?.InferredIdentity == true, terminalSeen);
+            work[(entity, id)] = item;
+            if (signal == MonitorSignal.RunStarted && !retrospective) next = next with { CurrentRun = id };
+            if (signal == MonitorSignal.TurnStarted && !retrospective)
+                next = next with { CurrentTurn = id, CurrentTurnFeed = feed };
+            if (entity == MonitoredWorkKind.Turn && Terminal(status))
+            {
+                foreach (var pair in work.Where(w => w.Value.Kind == MonitoredWorkKind.Tool && w.Value.TurnId == id &&
+                    !Terminal(w.Value.ReportedStatus)).ToArray())
+                    work[pair.Key] = pair.Value with { ReportedStatus = ObservedWorkStatus.Unknown };
+                if (next.CurrentTurn == id) next = next with { CurrentTurn = null, CurrentTurnFeed = null };
+            }
+            if (entity == MonitoredWorkKind.Run && Terminal(status))
+            {
+                foreach (var pair in work.Where(w => w.Value.Kind != MonitoredWorkKind.Run && w.Value.RunId == id &&
+                    !Terminal(w.Value.ReportedStatus)).ToArray())
+                    work[pair.Key] = pair.Value with { ReportedStatus = ObservedWorkStatus.Unknown };
+                if (next.CurrentRun == id) next = next with { CurrentRun = null, CurrentTurn = null, CurrentTurnFeed = null };
+            }
+            next = next with { ReportedStatus = work.Values.Any(Active) ? ObservedSessionStatus.Active : ObservedSessionStatus.Idle };
+        }
+        else switch (signal)
+        {
+            case MonitorSignal.SessionObserved:
+                if (state.Parent is not null && observation.Parent is not null && state.Parent != observation.Parent ||
+                    state.ForkedFrom is not null && observation.ForkedFrom is not null && state.ForkedFrom != observation.ForkedFrom)
+                    throw new InvalidDataException("Conflicting session relationship.");
+                next = next with { Parent = observation.Parent ?? state.Parent, ForkedFrom = observation.ForkedFrom ?? state.ForkedFrom };
+                break;
+            case MonitorSignal.SessionResumed:
+                next = next with { ReportedStatus = ObservedSessionStatus.Active };
+                break;
+            case MonitorSignal.SessionEnded:
+                next = next with { ReportedStatus = ObservedSessionStatus.Ended, CurrentRun = null, CurrentTurn = null, CurrentTurnFeed = null };
+                foreach (var pair in work.Where(w => !Terminal(w.Value.ReportedStatus)).ToArray())
+                    work[pair.Key] = pair.Value with { ReportedStatus = ObservedWorkStatus.Unknown };
+                break;
+            case MonitorSignal.ContextObserved:
+                // Context alone does not assert that a turn has started or completed.
+                break;
+            case MonitorSignal.SourceGap:
+            case MonitorSignal.ScopeLost:
+                next = next with { ReportedStatus = ObservedSessionStatus.Unknown, CurrentRun = null, CurrentTurn = null, CurrentTurnFeed = null };
+                foreach (var pair in work.Where(w => !Terminal(w.Value.ReportedStatus)).ToArray())
+                    work[pair.Key] = pair.Value with { ReportedStatus = ObservedWorkStatus.Unknown };
+                break;
+            case MonitorSignal.Unknown:
+                return next; // Unsupported events do not count as activity or completion.
+        }
+        bool clockRegressed = state.LastObservedAt is { } last && observedAt < last;
+        return next with
+        {
+            Work = work.Values.OrderBy(w => w.Kind).ThenBy(w => w.Id.Value).ToArray(),
+            LastSourceAt = sourceAt is { } source ? Later(state.LastSourceAt, source) : state.LastSourceAt,
+            LastActivityAt = historical || clockRegressed || retrospective ? state.LastActivityAt : observedAt
+        };
+    }
+
+    public static SessionMonitorView View(SessionProjectionState state, DateTimeOffset now, TimeSpan staleAfter)
+    {
+        if (now == default || staleAfter <= TimeSpan.Zero || staleAfter > TimeSpan.FromDays(1)) throw new ArgumentOutOfRangeException(nameof(staleAfter));
+        var freshness = state.LastActivityAt is not { } last ? ObservationFreshness.Historical :
+            now < last || now < state.LastObservedAt ? ObservationFreshness.ClockUncertain :
+            now - last >= staleAfter ? ObservationFreshness.Stale : ObservationFreshness.Current;
+        bool current = freshness == ObservationFreshness.Current;
+        var status = state.ReportedStatus == ObservedSessionStatus.Ended || current ? state.ReportedStatus : ObservedSessionStatus.Unknown;
+        var work = state.Work.Select(w => new MonitoredWorkView(w,
+            current || Terminal(w.ReportedStatus) ? w.ReportedStatus : ObservedWorkStatus.Unknown)).ToArray();
+        return new(state.Session, status, freshness, state.Parent, state.ForkedFrom, state.LastActivityAt, state.LateEvents, work);
+    }
+
+    private static bool Active(MonitoredWork work) => !work.Detached && work.ReportedStatus is ObservedWorkStatus.Running or ObservedWorkStatus.Waiting;
+    private static bool Terminal(ObservedWorkStatus status) => status is ObservedWorkStatus.Completed or ObservedWorkStatus.Failed or ObservedWorkStatus.Interrupted or ObservedWorkStatus.Ended;
+    private static DateTimeOffset Later(DateTimeOffset? previous, DateTimeOffset value) => previous is { } p && p > value ? p : value;
+    private static void ValidateLink(SessionKey session, SessionKey? link)
+    {
+        if (link is not null && (link == session || link.DeviceId != session.DeviceId || link.ProjectId != session.ProjectId || link.Provider != session.Provider))
+            throw new ArgumentException("Session relationships must remain within their provider/device/project scope.");
+    }
+    private static MonitoredWorkKind? Kind(MonitorSignal signal) => signal switch
+    {
+        MonitorSignal.RunStarted or MonitorSignal.RunCompleted or MonitorSignal.RunFailed => MonitoredWorkKind.Run,
+        MonitorSignal.TurnStarted or MonitorSignal.TurnCompleted or MonitorSignal.TurnFailed or MonitorSignal.TurnInterrupted or MonitorSignal.TurnStopped => MonitoredWorkKind.Turn,
+        MonitorSignal.ToolStarted or MonitorSignal.ToolCompleted or MonitorSignal.ToolFailed or MonitorSignal.ToolUnknown => MonitoredWorkKind.Tool,
+        MonitorSignal.SubagentStarted or MonitorSignal.SubagentDetached or MonitorSignal.SubagentEnded or MonitorSignal.SubagentUnknown => MonitoredWorkKind.Subagent,
+        _ => null
+    };
+    private static ObservedWorkStatus Status(MonitorSignal signal) => signal switch
+    {
+        MonitorSignal.RunStarted or MonitorSignal.TurnStarted or MonitorSignal.ToolStarted or MonitorSignal.SubagentStarted or MonitorSignal.SubagentDetached => ObservedWorkStatus.Running,
+        MonitorSignal.RunCompleted or MonitorSignal.TurnCompleted or MonitorSignal.ToolCompleted => ObservedWorkStatus.Completed,
+        MonitorSignal.RunFailed or MonitorSignal.TurnFailed or MonitorSignal.ToolFailed => ObservedWorkStatus.Failed,
+        MonitorSignal.TurnInterrupted => ObservedWorkStatus.Interrupted,
+        MonitorSignal.TurnStopped or MonitorSignal.SubagentEnded => ObservedWorkStatus.Ended,
+        _ => ObservedWorkStatus.Unknown
+    };
+}
