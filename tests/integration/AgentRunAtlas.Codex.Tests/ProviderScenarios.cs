@@ -5,13 +5,18 @@ using AgentRunAtlas.Providers.Codex;
 
 namespace AgentRunAtlas.Codex.Tests;
 
-public sealed class ProviderScenarios : IDisposable
+public sealed partial class ProviderScenarios : IDisposable
 {
-    private readonly string directory = Path.Combine(Path.GetTempPath(), "atlas-codex-" + Guid.NewGuid().ToString("N"));
+    private readonly string directory;
     private readonly AtlasId device = new(Guid.NewGuid()), project = new(Guid.NewGuid()), generation = new(Guid.NewGuid());
     private readonly Guid thread = Guid.NewGuid();
     private readonly byte[] key = Enumerable.Range(1, 32).Select(x => (byte)x).ToArray();
-    public ProviderScenarios() => Directory.CreateDirectory(directory);
+    public ProviderScenarios()
+    {
+        var path = Directory.CreateTempSubdirectory("atlas-codex-").FullName;
+        // Darwin's /var alias is a symlink; authorize the physical fixture root.
+        directory = OperatingSystem.IsMacOS() && path.StartsWith("/var/", StringComparison.Ordinal) ? "/private" + path : path;
+    }
     private CodexAdapter Adapter() => new(device, project, thread, directory, key);
     private byte[] Meta(Guid? id = null) => Row("session_meta", new { id = id ?? thread, cwd = directory });
     private static byte[] Row(string type, object payload) => JsonSerializer.SerializeToUtf8Bytes(new

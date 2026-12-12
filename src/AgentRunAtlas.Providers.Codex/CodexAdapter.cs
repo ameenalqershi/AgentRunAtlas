@@ -6,7 +6,7 @@ using AgentRunAtlas.Domain;
 
 namespace AgentRunAtlas.Providers.Codex;
 
-public enum CodexRowStatus { Accepted, Ignored, Rejected }
+public enum CodexRowStatus { Accepted, Ignored, Rejected, Duplicate }
 public enum CodexEffectKind
 {
     SessionStarted, ContextUpdated, TurnStarted, TurnCompleted, TurnFailed, TurnInterrupted,
@@ -151,7 +151,7 @@ public sealed class CodexAdapter : IDisposable
                     if (!ValidId(Text(payload, "call_id"))) return Rejected("invalid-call");
                     var call = Scoped("call", Text(payload, "call_id")!);
                     next.Pending.TryGetValue(call.ToString(), out var prior);
-                    var turn = prior?.Turn ?? Turn(payload, next.Turn);
+                    var turn = prior?.Turn ?? Turn(payload, null);
                     bool patch = prior?.Patch == true || Text(payload, "type") == "patch_apply_end";
                     bool? success = Outcome(payload);
                     var kind = success switch
@@ -188,7 +188,7 @@ public sealed class CodexAdapter : IDisposable
     }
     internal CodexRow Gap(AtlasId generation, long position)
     {
-        state = state with { Turn = null, Pending = [] };
+        state = CodexState.Empty();
         return new(CodexRowStatus.Rejected,
             [new(Identity("gap", $"{providerSession:D}|{generation}|{position}"), CodexEffectKind.SourceGap, null)], "source-gap");
     }

@@ -123,7 +123,14 @@ public sealed class CodexSourceCatalog : IDisposable
         }
     }
 
-    internal Guid ProviderThread(AtlasId generation) { lock (gate) { return Get(generation).Thread; } }
+    public CodexJournal CreateJournal(AtlasId generation, string privateDatabase)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return new(privateDatabase, device, project, Get(generation).Thread, workingRoot, key);
+        }
+    }
     private Entry Get(AtlasId id) => entries.TryGetValue(id, out var entry) ? entry : throw new UnauthorizedAccessException("Source not discovered.");
     private static byte[] ReadHeader(Stream stream)
     {
