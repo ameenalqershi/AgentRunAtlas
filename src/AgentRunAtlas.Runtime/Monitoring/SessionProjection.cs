@@ -72,7 +72,8 @@ public static class SessionProjection
         };
         // Stop is a turn boundary. A legacy provider may have only the currently
         // observed turn, and may close it only from the same authorized feed.
-        if (signal == MonitorSignal.TurnStopped && id is null && state.CurrentTurnFeed == feed) id = state.CurrentTurn;
+        if (kind == MonitoredWorkKind.Turn && id is null && state.CurrentTurnFeed == feed &&
+            (signal == MonitorSignal.TurnStopped || observation.InferredTurn)) id = state.CurrentTurn;
         if (kind is { } entity)
         {
             if (id is null)
@@ -96,8 +97,11 @@ public static class SessionProjection
             else if (work.Count >= MaxWorkItems) throw new InvalidOperationException("Monitor capacity reached; archive before continuing.");
             bool terminalSeen = prior?.TerminalSeen == true || Terminal(status);
             if (prior is null && retrospective && status == ObservedWorkStatus.Running) status = ObservedWorkStatus.Unknown;
+            var attributedTurn = observation.InferredTurn && entity is MonitoredWorkKind.Tool or MonitoredWorkKind.Subagent
+                ? prior?.TurnId ?? (state.CurrentTurnFeed == feed ? state.CurrentTurn : null)
+                : observation.TurnId ?? prior?.TurnId;
             var item = new MonitoredWork(entity, id, status, observation.RunId ?? prior?.RunId,
-                observation.TurnId ?? prior?.TurnId, sourceAt ?? prior?.SourceAt, observedAt,
+                attributedTurn, sourceAt ?? prior?.SourceAt, observedAt,
                 signal == MonitorSignal.SubagentDetached || prior?.Detached == true,
                 observation.InferredTurn || prior?.InferredIdentity == true, terminalSeen);
             work[(entity, id)] = item;

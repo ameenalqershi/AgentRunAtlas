@@ -24,6 +24,8 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
     private readonly object gate = new();
     private bool disposed;
     public SessionKey Session { get; }
+    // Stable across rollout generations, bound to the approved root and private owner key.
+    public string ReceiptSourceBinding => Convert.ToHexString(Tag("consumer-feed", Encoding.UTF8.GetBytes(binding)));
 
     public CodexJournal(string database, AtlasId device, AtlasId project, Guid providerThread,
         string approvedWorkingRoot, ReadOnlySpan<byte> ownerKey)

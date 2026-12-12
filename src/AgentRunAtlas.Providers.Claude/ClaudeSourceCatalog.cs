@@ -108,6 +108,15 @@ public sealed class ClaudeSourceCatalog : IDisposable
             return new(entry.Source.Session,generation,entry.ProviderSession,approvedWorkingRoot,ownerKey);
         }
     }
+    public ClaudeJournal CreateJournal(AtlasId id,string privateDatabase,string approvedWorkingRoot,ReadOnlySpan<byte> ownerKey)
+    {
+        lock(gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed,this);
+            var entry=Get(id);
+            return new(privateDatabase,entry.Source.Session,id,entry.ProviderSession,approvedWorkingRoot,ownerKey);
+        }
+    }
     private Entry Get(AtlasId id)=>entries.TryGetValue(id,out var entry)?entry:throw new UnauthorizedAccessException("Source not discovered in this catalog.");
     private AtlasId Id(string kind,string value)
     {

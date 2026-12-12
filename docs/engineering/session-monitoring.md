@@ -42,10 +42,43 @@ Copies from other feeds do not refresh inactivity time. Provider, device, projec
 and session form the full storage scope. Bounded capacity failures roll back the
 entire page. The database requires a private, owner-controlled directory.
 
-Three local SQLite scenarios pass on Linux for transaction abort and concurrent
-retry, cross-scope identity collision and restart, authentication, cancellation and
-capacity rollback. The dedicated CI workflow retains TRX results on Linux, Windows
-and macOS. Provider consumption and scheduling are the next increment in PR #76.
+The storage increment `0be785e` passed all eight CI workflows on Linux, Windows
+and macOS, including [monitoring scenarios](https://github.com/ameenalqershi/AgentRunAtlas/actions/runs/49029228855).
+Local scenarios cover transaction abort and concurrent retry, cross-scope identity
+collision and restart, authentication, cancellation and capacity rollback.
+
+`CommittedProviderFeed` maps authenticated journal receipts into monitoring events.
+Codex preserves native turn IDs. Claude turn boundaries use the start effect ID as
+an explicitly inferred turn ID, and attribution is confined to the same feed.
+Claude Stop and interruption never imply SessionEnd. Task-list metadata does not
+assert session completion. The whole Claude receipt is consumed atomically.
+
+`MonitorScheduler` accepts up to 128 explicitly supplied feeds and consumes them
+round-robin with a page budget. Initial catch-up defaults to historical observations.
+The host explicitly selects live observation after catch-up and controls polling
+cadence. Cancellation leaves the last committed position available for restart.
+Feed IDs bind to the private provider journal scope and approved root.
+
+`AuthorizedSourcePump` reads one bounded batch from an existing authorized catalog.
+It rechecks native identity on every content open. Codex commits the entire reader
+batch. Claude commits individual complete receipts and resumes at the last durable
+receipt if a later receipt fails. Malformed input produces explicit gaps. Partial
+records retain the last safe cursor, and truncation requires a new generation.
+
+Two provider scenarios use actual synthetic files, native catalogs, production reader,
+provider journals, scheduler and monitor storage. They cover historical catch-up,
+fairness, cross-provider isolation, inferred Claude turns, failed Codex tools, Stop,
+recovery after deleting source files, private-field omission, malformed gaps, partial
+append and truncation. Two process-termination cases kill a child immediately before
+or after SQLite commit and verify that state and consumer position recover together.
+These scenarios do not establish physical power-loss durability.
+
+The host must provision private database paths and owner keys, preserve explicit
+source authorization, and choose source order before ingestion. The scheduler orders
+committed feeds and does not invent a total order across unrelated source files.
+Persistence of the host's discovery registry, continuous polling, shared EVT/API
+publication, UI composition and archive/retention remain integration tasks. Provider
+versions that omit run IDs keep run identity unknown. No run is inferred from a turn.
 
 Reproduce: `dotnet test tests/AgentRunAtlas.UnitTests/AgentRunAtlas.UnitTests.csproj -c Release --filter FullyQualifiedName~SessionMonitoringScenarios`.
 No line/branch percentage target is introduced. Passing these scenarios is not an
