@@ -17,13 +17,17 @@ public sealed class PinnedSourceRoot : IDisposable
     private const int AtEmptyPath = 0x1000;
     private const uint StatxBasicStats = 0x7ff;
     private readonly SafeFileHandle? root;
+    private readonly Func<string,int> reopen;
     private readonly WindowsPinnedRoot? windows;
     private readonly MacPinnedRoot? mac;
     private bool disposed;
     private readonly object gate = new();
 
-    public PinnedSourceRoot(string authorizedRoot)
+    public PinnedSourceRoot(string authorizedRoot):this(authorizedRoot,static path=>NativeOpen(path,0x80000|0x800)){}
+    internal PinnedSourceRoot(string authorizedRoot,Func<string,int> reopen)
     {
+        ArgumentNullException.ThrowIfNull(reopen);
+        this.reopen=reopen;
         if (!Path.IsPathFullyQualified(authorizedRoot) || authorizedRoot.Contains('\0'))
             throw new ArgumentException("An authorized absolute root is required.");
         if (OperatingSystem.IsWindows())
@@ -36,8 +40,7 @@ public sealed class PinnedSourceRoot : IDisposable
             mac=new MacPinnedRoot(authorizedRoot);
             return;
         }
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
-            throw new PlatformNotSupportedException("Handle-relative source opening is not qualified on this platform.");
+        RequireLinuxSupport(OperatingSystem.IsLinux(),RuntimeInformation.ProcessArchitecture);
         root = Open(AtFdcwd, authorizedRoot, OPath | ODirectory | OCloexec, NoMagicLinks | NoSymlinks);
     }
 
@@ -59,7 +62,7 @@ public sealed class PinnedSourceRoot : IDisposable
                 OPath | OCloexec, Beneath | NoXdev | NoMagicLinks | NoSymlinks);
             var identity = Identify(candidate);
             // Reopen the already pinned inode via procfs, never the original mutable name.
-            var fd = NativeOpen($"/proc/self/fd/{candidate.DangerousGetHandle().ToInt32()}", 0x80000 | 0x800);
+            var fd = reopen($"/proc/self/fd/{candidate.DangerousGetHandle().ToInt32()}");
             if (fd < 0) throw new UnauthorizedAccessException("Source open rejected.");
             var readable = new SafeFileHandle((IntPtr)fd, true);
             try
@@ -71,6 +74,12 @@ public sealed class PinnedSourceRoot : IDisposable
         }
     }
 
+    internal static void RequireLinuxSupport(bool linux,Architecture architecture)
+    {
+        if(!linux || architecture is not (Architecture.X64 or Architecture.Arm64))
+            throw new PlatformNotSupportedException("Handle-relative source opening is not qualified on this platform.");
+    }
+
     private static SafeFileHandle Open(int dir, string path, ulong flags, ulong resolve)
     {
         var how = new OpenHow { Flags = flags, Resolve = resolve };
@@ -79,7 +88,7 @@ public sealed class PinnedSourceRoot : IDisposable
         return new SafeFileHandle((IntPtr)fd, true);
     }
 
-    private static SourceFileIdentity Identify(SafeFileHandle file)
+    internal static SourceFileIdentity Identify(SafeFileHandle file)
     {
         var data = new byte[256];
         if (Statx(file.DangerousGetHandle().ToInt32(), "", AtEmptyPath, StatxBasicStats, data) != 0)

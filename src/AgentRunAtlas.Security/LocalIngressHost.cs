@@ -3,6 +3,7 @@ using AgentRunAtlas.Contracts;
 using AgentRunAtlas.Domain;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -53,25 +54,31 @@ public sealed class LocalIngressHost : IAsyncDisposable
         });
         var app=builder.Build();
         LocalMetadataEndpoint? endpoint=null;
-        app.Run(async context=>
-        {
-            var current=Volatile.Read(ref endpoint);
-            if(current is null) { context.Response.StatusCode=503; return; }
-            if(context.Request.Path!="/ingest") { context.Response.StatusCode=404; return; }
-            await current.HandleAsync(context);
-        });
+        app.Run(context=>DispatchAsync(context,Volatile.Read(ref endpoint)));
         try
         {
             await app.StartAsync(cancellationToken);
             var addresses=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses;
             var address=new Uri(addresses.Single());
-            if(address.Scheme!="http" || address.Host!="127.0.0.1" || address.Port<=0)
-                throw new InvalidOperationException("Unexpected local listener.");
+            ValidateListener(address);
             var ready=new LocalMetadataEndpoint(address.Port,grant,device,project,provider,generation,capacity);
             Volatile.Write(ref endpoint,ready);
             return new(app,ready,address);
         }
         catch { await app.DisposeAsync(); throw; }
+    }
+
+    internal static void ValidateListener(Uri address)
+    {
+        if(address.Scheme!="http" || address.Host!="127.0.0.1" || address.Port<=0)
+            throw new InvalidOperationException("Unexpected local listener.");
+    }
+
+    internal static async Task DispatchAsync(HttpContext context,LocalMetadataEndpoint? current)
+    {
+        if(current is null){context.Response.StatusCode=503;return;}
+        if(context.Request.Path!="/ingest"){context.Response.StatusCode=404;return;}
+        await current.HandleAsync(context);
     }
 
     public async ValueTask DisposeAsync()
