@@ -50,5 +50,32 @@ public sealed class SourcePathTests : IDisposable
         Assert.False(SourcePathPreflight.IsCandidate(root, "alias/data"));
     }
 
+    [Theory]
+    [InlineData("CON")]
+    [InlineData("PRN")]
+    [InlineData("AUX")]
+    [InlineData("CONIN$")]
+    [InlineData("CONOUT$")]
+    [InlineData("COM0")]
+    [InlineData("LPT9")]
+    [InlineData("COM²")]
+    [InlineData("LPT³")]
+    [InlineData("bad.")]
+    [InlineData("bad?name")]
+    public void RejectAdditionalReservedAndMalformedSegments(string segment)
+        =>Assert.False(SourcePathPreflight.IsCandidate(root,segment));
+
+    [Fact]
+    public void SimilarNonDeviceNamesCanBeCandidates()
+    {
+        foreach(var name in new[]{"COMa","LPTa","ABC1","ordinary"})
+        {
+            File.WriteAllText(Path.Combine(root,name),"fixture");
+            Assert.True(SourcePathPreflight.IsCandidate(root,name));
+        }
+        Assert.False(SourcePathPreflight.IsCandidate(root,new string('a',256)));
+        Assert.False(SourcePathPreflight.IsCandidate(root,"ordinary/child"));
+        Assert.False(SourcePathPreflight.IsCandidate(root+"\0","ordinary"));
+    }
     public void Dispose() => Directory.Delete(root, true);
 }
