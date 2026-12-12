@@ -1,0 +1,10 @@
+# API-01 — committed feed first slice
+
+Base: provisional EVT-01 40c76e4. No MON-02, storage, shared solution or prior workflow edits.
+
+The owner supplies one immutable source scope and a separate expiring read grant. The host binds only ephemeral IPv4 loopback, ignores forwarded headers, rejects foreign origins and URL credentials, and exposes GET /snapshot and SignalR /live. Snapshot pagination pins a committed byte watermark; offsets include rejected ranges. Subscribe resumes at the client's last applied boundary, reads committed rows only, and fails explicitly on an invalid checkpoint. Stream slots, page count, transport buffers and send deadlines are bounded. Cancellation releases stream slots. Use header credentials; browser clients must use long polling rather than URL credentials. No public listener or command endpoint.
+
+Four local tests: snapshot/new commit race, scoped HTTP authorization, real WebSocket disconnect/resume, invalid checkpoint. Reproduce with locked restore and dotnet test on the dedicated test project. Pending: explicit slow-client stress/expiry tests, browser long-poll integration, product-wide multi-source composition and independent review. The snapshot is a paged committed source history, not a complete aggregate projection of the whole project. No completion or merge claim.
+
+## Second slice — acknowledged stream credit
+Each connection may have one subscription, with one outstanding page. Call Acknowledge(nextOffset) after applying the page; invalid acknowledgements fail. No next page is produced until credit is returned. Default acknowledgement deadline ten seconds; expiry, cancellation and disconnect release the slot. Acknowledgement is flow control, not independently verified durable client state. Resume using the last actually applied offset. A real long-polling .NET client with header auth, slow consumer withholding acknowledgement and virtual-clock expiry are now tested, seven Linux cases total. Browser JavaScript integration and multi-source product composition remain downstream; no WebSocket browser URL credentials. Already transmitted bytes cannot be revoked.
