@@ -106,7 +106,10 @@ public sealed partial class AtlasCli
         var state = State();
         var project = Project(state, arguments.Option("project"));
         var file = arguments.Next();
+        var streaming = arguments.Flag("stream");
         arguments.Finish();
+        if (streaming)
+            return file is null ? await EmitStreamAsync(state, project, cancellationToken) : throw new UsageException("--stream reads standard input, not a file.");
         byte[] body;
         if (file is not null)
             body = await File.ReadAllBytesAsync(file, cancellationToken);
@@ -127,6 +130,56 @@ public sealed partial class AtlasCli
         return result is IngressCommit.Committed or IngressCommit.Replayed ? ExitCode.Success : ExitCode.Rejected;
     }
 
+    /// <summary>One event on each line until the input ends. An integration can keep one process
+    /// open instead of starting one for each event. A bad line is counted and does not stop the rest.</summary>
+    private async Task<int> EmitStreamAsync(AtlasState state, ProjectRegistration project, CancellationToken cancellationToken)
+    {
+        using var normalizer = new IngressNormalizer(state.DeviceId, project.ProjectId, project.Root, state.OwnerKey);
+        using var journal = new IngressJournal(ProjectRuntime.IngressPath(state.ProjectDirectory(project.ProjectId)), state.DeviceId, project.ProjectId, state.OwnerKey);
+        int accepted = 0, rejected = 0;
+        var line = new MemoryStream();
+        bool oversized = false;
+        async Task CommitAsync()
+        {
+            var text = line.ToArray().AsMemory();
+            line.SetLength(0);
+            var skip = oversized;
+            oversized = false;
+            if (!skip && text.Span.Trim(" \t\r"u8).IsEmpty)
+                return;
+            var (envelope, problem) = skip ? (null, "payload-too-large") : IngressEnvelope.Parse(text);
+            if (envelope is not null)
+                problem = journal.Append(normalizer.Normalize(envelope)) switch { IngressCommit.Conflict => "conflicting-event", IngressCommit.Capacity => "capacity", _ => null };
+            if (problem is null)
+                accepted++;
+            else if (rejected++ < 20)
+                await error.WriteLineAsync($"Rejected: {problem}");
+        }
+        await using var stream = openInput();
+        var chunk = new byte[16 * 1024];
+        int count;
+        while ((count = await stream.ReadAsync(chunk, cancellationToken)) != 0)
+        {
+            var rest = chunk.AsMemory(0, count);
+            while (!rest.IsEmpty)
+            {
+                var end = rest.Span.IndexOf((byte)'\n');
+                var part = end < 0 ? rest : rest[..end];
+                if (oversized || line.Length + part.Length > IngressEnvelope.MaxBytes)
+                    (oversized, _) = (true, line.Seek(0, SeekOrigin.Begin));
+                else
+                    line.Write(part.Span);
+                if (end < 0)
+                    break;
+                await CommitAsync();
+                rest = rest[(end + 1)..];
+            }
+        }
+        await CommitAsync();
+        await output.WriteLineAsync($"{accepted} accepted, {rejected} rejected");
+        return rejected == 0 ? ExitCode.Success : ExitCode.Rejected;
+    }
+
     private async Task<int> TokenAsync(Arguments arguments, CancellationToken cancellationToken)
     {
         var state = State();
@@ -144,6 +197,7 @@ public sealed partial class AtlasCli
         var state = State();
         var project = Project(state, arguments.Option("project"));
         var (json, follow) = (arguments.Flag("json"), arguments.Flag("follow"));
+        var herdr = arguments.Flag("herdr") ? HerdrReporter.Create() ?? throw new AtlasException("not-in-herdr", "--herdr works only inside a Herdr pane (HERDR_ENV and HERDR_PANE_ID are not set).") : null;
         var interval = TimeSpan.FromSeconds(arguments.Number("interval", 1, 60) ?? 2);
         arguments.Finish();
         long last = -1;
@@ -167,6 +221,8 @@ public sealed partial class AtlasCli
                 if (identity != shown)
                     await output.WriteLineAsync(text);
                 shown = identity;
+                if (herdr is not null)
+                    await herdr.ReportAsync(panel?.Headline ?? "offline", interval, cancellationToken);
                 await output.FlushAsync(cancellationToken);
             }
             if (!follow)

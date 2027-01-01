@@ -8,7 +8,7 @@ public sealed class UsageException(string message) : Exception(message);
 internal sealed class Arguments
 {
     private static readonly HashSet<string> Switches = new(StringComparer.Ordinal)
-        { "json", "yes", "apply", "no-open", "detach", "print", "follow", "shared", "force", "purge", "help", "dry-run", "allow-remote" };
+        { "json", "yes", "apply", "no-open", "detach", "print", "follow", "stream", "herdr", "shared", "force", "purge", "help", "dry-run", "allow-remote" };
     private readonly List<string> positional = [];
     private readonly Dictionary<string, List<string>> options = new(StringComparer.Ordinal);
     private readonly HashSet<string> read = new(StringComparer.Ordinal);

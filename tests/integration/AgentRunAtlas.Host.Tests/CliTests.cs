@@ -166,5 +166,46 @@ public sealed class CliTests : IDisposable
         Assert.Contains("settings-invalid", (await work.CliAsync("hooks", "install", "claude", alpha, "--apply")).Error);
         Assert.Equal("{ broken", File.ReadAllText(path));
     }
+
+    [Fact]
+    public async Task An_event_stream_keeps_good_lines_and_reports_codes_for_bad_ones()
+    {
+        var alpha = work.Project("alpha");
+        await work.CliAsync("projects", "add", alpha, "--logs", "none");
+        string Event(int id, string kind = "session.resumed") => $$"""{"schema":1,"provider":"generic","session":"s","event":"{{id}}","kind":"{{kind}}"}""";
+        var text = string.Join('\n', Event(1), "", "PRIVATE nonsense", Event(2), Event(1, "session.ended"), new string('x', 40_000), Event(3) + "\r", Event(4));
+        var (code, output, error) = await work.CliInputAsync(text, "emit", "--stream", "--project", "alpha");
+        Assert.Equal(ExitCode.Rejected, code);
+        Assert.Contains("4 accepted, 3 rejected", output);
+        Assert.Equal(["Rejected: invalid-json", "Rejected: conflicting-event", "Rejected: payload-too-large"], error.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+        Assert.Equal(0, (await work.CliInputAsync(text.Split('\n')[0], "emit", "--stream", "--project", "alpha")).Code);
+        Assert.Contains("replayed", (await work.CliInputAsync(Event(1), "emit", "--project", "alpha")).Output);
+    }
+
+    [Fact]
+    public async Task Herdr_receives_one_bounded_token_and_cannot_block()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var (log, slow) = (Path.Combine(work.Root, "calls"), Path.Combine(work.Root, "slow"));
+        string Script(string name, string body)
+        {
+            var path = Path.Combine(work.Root, name);
+            File.WriteAllText(path, "#!/bin/sh\n" + body + "\n");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            return path;
+        }
+        await new HerdrReporter(Script("herdr", $"printf '%s\\n' \"$@\" >> '{log}'"), "w1-1").ReportAsync(new string('h', 200), TimeSpan.FromSeconds(2), default);
+        var arguments = File.ReadAllLines(log);
+        Assert.Equal(["pane", "report-metadata", "w1-1", "--source", "custom:agentrunatlas", "--token", "atlas=" + new string('h', 80), "--seq"], arguments[..8]);
+        Assert.Equal(["--ttl-ms", "15000"], arguments[9..]);
+        var hanging = new HerdrReporter(Script("hang", $"echo x >> '{slow}'; exec sleep 30"), "w1-1");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await hanging.ReportAsync("a", TimeSpan.FromSeconds(2), default);
+        await hanging.ReportAsync("b", TimeSpan.FromSeconds(2), default);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 1, 10);
+        Assert.Single(File.ReadAllLines(slow));
+        await new HerdrReporter(Path.Combine(work.Root, "absent"), "w1-1").ReportAsync("a", TimeSpan.FromSeconds(2), default);
+    }
     public void Dispose() => work.Dispose();
 }
