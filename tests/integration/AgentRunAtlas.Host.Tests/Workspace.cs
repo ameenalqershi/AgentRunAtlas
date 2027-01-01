@@ -16,7 +16,7 @@ public sealed class Workspace : IDisposable
     public string Home => Path.Combine(Root, "state");
     public string ClaudeRoot => Path.Combine(Root, "claude", "projects");
     public string CodexRoot => Path.Combine(Root, "codex", "sessions");
-    public RuntimeOptions Options { get; init; }
+    public RuntimeOptions Options { get; set; }
     public Workspace()
     {
         Root = ProjectRegistry.Canonicalize(Directory.CreateTempSubdirectory("atlas-host-").FullName);

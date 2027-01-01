@@ -7,9 +7,12 @@
     <ProjectReference Include="../AgentRunAtlas.FileSystem/AgentRunAtlas.FileSystem.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Node/AgentRunAtlas.Node.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Hub.Tests" />
     <InternalsVisibleTo Include="AgentRunAtlas.Benchmarks" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Hub" />
   </ItemGroup>
 </Project>

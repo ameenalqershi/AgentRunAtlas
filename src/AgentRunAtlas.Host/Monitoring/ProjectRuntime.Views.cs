@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AgentRunAtlas.Api.Dashboard;
 using AgentRunAtlas.Contracts;
 using AgentRunAtlas.Domain;
@@ -12,7 +11,7 @@ namespace AgentRunAtlas.Host.Monitoring;
 
 public sealed partial class ProjectRuntime
 {
-    private const int MaxListedSessions = 200, MaxBranches = 200, MaxExportActivity = 20_000;
+    private const int MaxListedSessions = 200, MaxBranches = 200;
 
     private sealed record View(SessionProjectionState[] Sessions, long Sequence, IReadOnlyList<ObservedFile>? Files, (string Path, FileChangeKind Kind, DateTimeOffset At)[] Changes,
         PlanView? Plan, DateTimeOffset? ScannedAt, WatchRefresh? Refresh);
@@ -185,37 +184,7 @@ public sealed partial class ProjectRuntime
         SessionKey? key = null;
         if (session is not null && (key = Find(session)) is null)
             return null;
-        var now = options.Clock.GetUtcNow();
-        var view = Capture();
-        var chosen = view.Sessions.Where(s => key is null || s.Session == key).ToArray();
-        var activity = new List<ActivityDto>();
-        long after = 0;
-        bool truncated = false;
-        while (true)
-        {
-            var page = store.ReadActivity(after, 1024, key);
-            activity.AddRange(DashboardMapper.Activity(page, after, _ => null).Items);
-            if (page.Entries.Count < 1024)
-                break;
-            after = page.Next;
-            if (activity.Count >= MaxExportActivity)
-            {
-                truncated = true;
-                break;
-            }
-        }
-        var content = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            schema = "atlas.session-export",
-            version = 1,
-            exportedAt = now,
-            projectId = Id,
-            evidence = "reported",
-            activityTruncated = truncated,
-            sessions = chosen.Select(s => DashboardMapper.Detail(s, now, options.StaleAfter, _ => null)),
-            activity
-        }, JsonSerializerOptions.Web);
-        return new($"atlas-{(session ?? Id)[..8]}-{now:yyyyMMdd-HHmmss}.json", content);
+        return SessionExporter.Create(store, Id, [.. Capture().Sessions.Where(s => key is null || s.Session == key)], key, options.Clock.GetUtcNow(), options.StaleAfter);
     }
 
     public bool Delete(string session) => Find(session) is { } key && ForgetAsync(key, retire: true).GetAwaiter().GetResult();

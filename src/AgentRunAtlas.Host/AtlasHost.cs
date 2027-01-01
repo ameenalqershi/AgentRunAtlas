@@ -1,93 +1,67 @@
-using System.Net;
-using System.Net.Sockets;
 using AgentRunAtlas.Api.Dashboard;
 using AgentRunAtlas.Host.Monitoring;
 using AgentRunAtlas.Host.State;
+using AgentRunAtlas.Node;
+using AgentRunAtlas.Node.Sync;
 using AgentRunAtlas.Security;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Connections;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace AgentRunAtlas.Host;
 
-public sealed record LaunchResult(string Url);
-
-/// <summary>The one local host of a state directory. It listens on IPv4 loopback only. Control routes
-/// need proof that the caller can read the owner key; a browser session can never use them.</summary>
+/// <summary>The one local host of a state directory: monitoring, the loopback dashboard and, when this
+/// computer joined a hub, the outgoing connection to it.</summary>
 public sealed class AtlasHost : IAsyncDisposable
 {
     public const int DefaultPort = 47820;
-    private readonly WebApplication app;
-    private readonly AtlasState state;
     private readonly FileStream hostLock;
-    private readonly TaskCompletionSource stopRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly DashboardServer server;
+    private readonly AtlasState state;
+    private readonly RuntimeOptions options;
+    private readonly SemaphoreSlim nodeGate = new(1, 1);
+    private NodeAgent? agent;
     private int disposed;
     public LocalRuntime Runtime { get; }
-    public AccessRegistry Access { get; }
-    public HostDescriptor Descriptor { get; private set; } = null!;
-    /// <summary>Completes when an authenticated local command asked this host to stop.</summary>
-    public Task StopRequested => stopRequested.Task;
+    public HostDescriptor Descriptor => server.Descriptor;
+    public Task StopRequested => server.StopRequested;
 
-    private AtlasHost(WebApplication app, AtlasState state, FileStream hostLock, LocalRuntime runtime, AccessRegistry access) =>
-        (this.app, this.state, this.hostLock, Runtime, Access) = (app, state, hostLock, runtime, access);
+    private AtlasHost(AtlasState state, RuntimeOptions options, FileStream hostLock, LocalRuntime runtime, DashboardServer server) =>
+        (this.state, this.options, this.hostLock, Runtime, this.server) = (state, options, hostLock, runtime, server);
 
     /// <param name="port">A port that the caller requires, or null to prefer <see cref="DefaultPort"/>
     /// and use any free port when it is taken.</param>
-    public static async Task<AtlasHost> StartAsync(AtlasState state, RuntimeOptions? options = null, int? port = null, CancellationToken cancellationToken = default)
+    public static async Task<AtlasHost> StartAsync(AtlasState state, RuntimeOptions? options = null, int? port = null, CancellationToken cancellationToken = default, Uri? publicOrigin = null)
     {
         options ??= new();
         var hostLock = state.TryLock() ?? throw new AtlasException("already-running", "A host is already running for this state directory. Use `atlas status` or `atlas open`.");
         LocalRuntime? runtime = null;
+        DashboardServer? server = null;
         AtlasHost? host = null;
-        WebApplication? app = null;
         try
         {
             var instance = Guid.NewGuid().ToString("N");
             runtime = new LocalRuntime(state, options, instance);
-            var registry = new AccessRegistry(options.Clock);
-            var ownerKey = state.CopyOwnerKey();
-            var access = new DashboardAccess(registry, proof => OwnerProof.Verify(ownerKey, instance, proof));
-            Exception? failure = null;
-            foreach (var candidate in port is { } required ? [required] : (int[])[DefaultPort, 0])
+            server = await DashboardServer.StartAsync(state, runtime, instance, options.Clock, DefaultPort, port, publicOrigin, (control, s) =>
             {
-                app = Build(runtime, access, candidate);
-                host = new(app, state, hostLock, runtime, registry);
-                host.Map(access);
-                try
+                control.MapPost("/reload", async () =>
                 {
-                    await app.StartAsync(cancellationToken);
-                    failure = null;
-                    break;
-                }
-                catch (IOException ex) when (ex.InnerException is AddressInUseException or SocketException)
-                {
-                    failure = ex;
-                    await app.DisposeAsync();
-                    app = null;
-                }
-            }
-            if (failure is not null)
-                throw new AtlasException("port-in-use", $"Port {port} is already in use. Choose another port or omit --port.", failure);
-            var address = new Uri(app!.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-            if (address.Scheme != "http" || address.Host != "127.0.0.1")
-                throw new InvalidOperationException("Unexpected listener.");
-            Volatile.Write(ref host!.policy, new LocalRequestPolicy(address.Port));
-            host.Descriptor = new(1, instance, address, Environment.ProcessId, options.Clock.GetUtcNow(), LocalRuntime.Version);
-            await runtime.ReconcileAsync(state.Registry.Read());
-            state.Publish(host.Descriptor);
+                    await host!.ReloadAsync();
+                    return Results.NoContent();
+                });
+                control.MapPost("/token", (string project, int? minutes) => runtime.Find(project) is null ? DashboardEndpoints.Problem(404, "not-found", "Not found.") :
+                    minutes is < 1 or > 720 ? DashboardEndpoints.Problem(400, "invalid-range", "Choose 1 to 720 minutes.") :
+                    Results.Ok(new { token = s.Access.Issue(AccessRights.Ingest, project, TimeSpan.FromMinutes(minutes ?? 60)).Token }));
+                control.MapGet("/node", () => Results.Ok(host!.agent?.Status ?? NodeAgentStatus.NotJoined));
+            }, cancellationToken);
+            host = new(state, options, hostLock, runtime, server);
+            await host.ReloadAsync();
+            server.Publish();
             return host;
         }
         catch
         {
-            if (app is not null)
-                await app.DisposeAsync();
+            if (server is not null)
+                await server.DisposeAsync();
             if (runtime is not null)
                 await runtime.DisposeAsync();
             await hostLock.DisposeAsync();
@@ -95,68 +69,29 @@ public sealed class AtlasHost : IAsyncDisposable
         }
     }
 
-    private LocalRequestPolicy? policy;
-
-    private static WebApplication Build(LocalRuntime runtime, DashboardAccess access, int port)
+    /// <summary>Applies the saved projects and hub membership.</summary>
+    private async Task ReloadAsync()
     {
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ApplicationName = "atlas" });
-        // Ambient configuration must not add a listener, a hosting plug-in or forwarded headers.
-        builder.Configuration.Sources.Clear();
-        builder.Configuration.AddInMemoryCollection();
-        builder.WebHost.UseSetting(WebHostDefaults.PreventHostingStartupKey, "true");
-        builder.Logging.ClearProviders();
-        builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(3));
-        builder.WebHost.UseKestrel(o =>
-        {
-            o.AddServerHeader = false;
-            o.Limits.MaxConcurrentConnections = 128;
-            o.Limits.MaxConcurrentUpgradedConnections = 32;
-            o.Limits.MaxRequestHeadersTotalSize = 16 * 1024;
-            o.Limits.MaxRequestBodySize = 64 * 1024;
-            o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
-            o.Listen(IPAddress.Loopback, port, l => l.Protocols = HttpProtocols.Http1);
-        });
-        builder.Services.AddDashboard(runtime, access);
-        return builder.Build();
-    }
-
-    private void Map(DashboardAccess access)
-    {
-        app.Use(async (context, next) =>
-        {
-            var headers = context.Request.Headers;
-            if (Volatile.Read(ref policy) is not { } current)
-            {
-                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                return;
-            }
-            // The Host and Origin checks stop a web page or a rebound name from reaching this API.
-            if (headers.Host.Count != 1 || headers.Origin.Count > 1 || current.Evaluate(context.Connection.RemoteIpAddress, headers.Host.ToString(),
-                headers.Origin.Count == 0 ? null : headers.Origin.ToString()) != LocalRequestDecision.Allowed)
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
-            }
-            await next(context);
-        });
-        app.MapDashboard();
-        var control = app.MapGroup("/control").AddEndpointFilter(async (invocation, next) =>
-            access.Resolve(invocation.HttpContext)?.Rights.HasFlag(AccessRights.Control) == true
-                ? await next(invocation) : DashboardEndpoints.Problem(403, "owner-proof-required", "Use the atlas command on this computer."));
-        control.MapPost("/launch", () => Results.Ok(new LaunchResult($"{Descriptor.Address}#launch={Access.IssueLaunchCode()}")));
-        control.MapPost("/reload", async () =>
+        await nodeGate.WaitAsync();
+        try
         {
             await Runtime.ReconcileAsync(state.Registry.Read());
-            return Results.NoContent();
-        });
-        control.MapPost("/token", (string project, int? minutes) => Runtime.Find(project) is null ? DashboardEndpoints.Problem(404, "not-found", "Not found.") :
-            minutes is < 1 or > 720 ? DashboardEndpoints.Problem(400, "invalid-range", "Choose 1 to 720 minutes.") :
-            Results.Ok(new { token = Access.Issue(AccessRights.Ingest, project, TimeSpan.FromMinutes(minutes ?? 60)).Token }));
-        control.MapPost("/stop", () =>
-        {
-            stopRequested.TrySetResult();
-            return Results.Accepted();
-        });
+            var settings = NodeSettings.Read(state);
+            if (agent is not null && (settings is null || !agent.Settings.SameMembership(settings)))
+            {
+                await agent.DisposeAsync();
+                agent = null;
+            }
+            if (settings is not null)
+            {
+                if (agent is null)
+                    agent = NodeAgent.Start(settings, Runtime, options.Clock, options.Node, updated => NodeSettings.Update(state, current =>
+                        current?.NodeId == updated.NodeId ? current with { PrivateKey = updated.PrivateKey, PendingKey = updated.PendingKey, KeyCreatedAt = updated.KeyCreatedAt } : current));
+                else
+                    agent.Refresh(settings);
+            }
+        }
+        finally { nodeGate.Release(); }
     }
 
     public async ValueTask DisposeAsync()
@@ -164,12 +99,12 @@ public sealed class AtlasHost : IAsyncDisposable
         if (Interlocked.Exchange(ref disposed, 1) != 0)
             return;
         try
-        { await app.StopAsync(); }
+        { await server.DisposeAsync(); }
         finally
         {
-            await app.DisposeAsync();
+            if (agent is not null)
+                await agent.DisposeAsync();
             await Runtime.DisposeAsync();
-            state.Unpublish();
             await hostLock.DisposeAsync();
         }
     }

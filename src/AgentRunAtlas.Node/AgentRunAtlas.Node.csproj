@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Monitoring/AgentRunAtlas.Monitoring.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentRunAtlas.Hub.Tests" />
+  </ItemGroup>
+</Project>

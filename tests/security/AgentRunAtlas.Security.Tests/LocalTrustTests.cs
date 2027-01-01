@@ -26,6 +26,24 @@ public class LocalTrustTests
     public void LocalBoundary(string? peer, string? host, string? origin, LocalRequestDecision expected)
         => Assert.Equal(expected, new LocalRequestPolicy(4321).Evaluate(peer is null ? null : IPAddress.Parse(peer), host, origin));
 
+    /// <summary>A tunnel on this computer keeps the peer on loopback and sends its public name.</summary>
+    [Theory]
+    [InlineData("127.0.0.1", "atlas.example.net", null, LocalRequestDecision.Allowed)]
+    [InlineData("127.0.0.1", "atlas.example.net", "https://atlas.example.net", LocalRequestDecision.Allowed)]
+    [InlineData("127.0.0.1", "atlas.example.net", "http://atlas.example.net", LocalRequestDecision.InvalidOrigin)]
+    [InlineData("127.0.0.1", "atlas.example.net", "https://evil.example", LocalRequestDecision.InvalidOrigin)]
+    [InlineData("127.0.0.1", "localhost:4321", "https://atlas.example.net", LocalRequestDecision.InvalidOrigin)]
+    [InlineData("203.0.113.9", "atlas.example.net", null, LocalRequestDecision.NonLoopback)]
+    [InlineData("127.0.0.1", "evil.example", null, LocalRequestDecision.InvalidHost)]
+    public void PublicOriginAddsOneNameAndNothingElse(string peer, string host, string? origin, LocalRequestDecision expected)
+        => Assert.Equal(expected, new LocalRequestPolicy(4321, new("https://atlas.example.net")).Evaluate(IPAddress.Parse(peer), host, origin));
+
+    [Theory]
+    [InlineData("http://atlas.example.net")]
+    [InlineData("https://atlas.example.net/path")]
+    [InlineData("https://user@atlas.example.net")]
+    public void PublicOriginMustBeAPlainHttpsAddress(string origin) => Assert.Throws<ArgumentException>(() => new LocalRequestPolicy(4321, new(origin)));
+
     [Theory]
     [InlineData(0)]
     [InlineData(65536)]

@@ -80,6 +80,7 @@
           "AgentRunAtlas.Git": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Graph": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Monitoring": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Node": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Planning": "[0.6.0-preview.1, )"
         }
       },
@@ -91,6 +92,14 @@
           "AgentRunAtlas.Providers.Generic": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Runtime": "[0.6.0-preview.1, )",
           "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
+      "agentrunatlas.node": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Contracts": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Monitoring": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Security": "[0.6.0-preview.1, )"
         }
       },
       "agentrunatlas.planning": {

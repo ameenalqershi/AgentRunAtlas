@@ -36,6 +36,7 @@ public sealed partial class AtlasCli
     {
         var path = arguments.Next() ?? ".";
         var (logs, name, port, noOpen, yes) = (ParseLogs(arguments.Option("logs")), arguments.Option("name"), arguments.Number("port", 0, 65535), arguments.Flag("no-open"), arguments.Flag("yes"));
+        var origin = Origin(arguments);
         arguments.Finish();
         var state = State();
         var project = await RegisterAsync(state, path, logs, name, yes);
@@ -46,12 +47,13 @@ public sealed partial class AtlasCli
                 await output.WriteLineAsync($"Added {project.Name} to the running host (process {running.Host.ProcessId}).");
                 return await ShowLinkAsync(running, print: noOpen, cancellationToken);
             }
-        return await ServeAsync(state, port, noOpen, cancellationToken);
+        return await ServeAsync(state, port, origin, noOpen, cancellationToken);
     }
 
     private async Task<int> UpAsync(Arguments arguments, CancellationToken cancellationToken)
     {
         var (port, noOpen, detach) = (arguments.Number("port", 0, 65535), arguments.Flag("no-open"), arguments.Flag("detach"));
+        var origin = Origin(arguments);
         arguments.Finish();
         var state = State();
         if (state.Registry.Read().Count == 0)
@@ -63,12 +65,12 @@ public sealed partial class AtlasCli
                 await output.WriteLineAsync($"The host is already running (process {running.Host.ProcessId}).");
                 return ExitCode.Success;
             }
-        return detach ? await DetachAsync(state, port, cancellationToken) : await ServeAsync(state, port, noOpen, cancellationToken);
+        return detach ? await DetachAsync(state, port, origin, cancellationToken) : await ServeAsync(state, port, origin, noOpen, cancellationToken);
     }
 
-    private async Task<int> ServeAsync(AtlasState state, int? port, bool noOpen, CancellationToken cancellationToken)
+    private async Task<int> ServeAsync(AtlasState state, int? port, Uri? origin, bool noOpen, CancellationToken cancellationToken)
     {
-        await using var host = await AtlasHost.StartAsync(state, runtime, port, cancellationToken);
+        await using var host = await AtlasHost.StartAsync(state, runtime, port, cancellationToken, origin);
         await output.WriteLineAsync($"AgentRunAtlas {LocalRuntime.Version} is listening on {host.Descriptor.Address} (this computer only).");
         foreach (var project in host.Runtime.Status().Projects)
             await output.WriteLineAsync($"  {project.Name}  {Describe(project)}");
@@ -85,11 +87,11 @@ public sealed partial class AtlasCli
     private static (string File, string[] Prefix) Self() => Environment.ProcessPath is { } path && Path.GetFileNameWithoutExtension(path) != "dotnet"
         ? (path, []) : (Environment.ProcessPath ?? throw new AtlasException("self-unknown", "The atlas program path is unknown."), [Path.Combine(AppContext.BaseDirectory, "atlas.dll")]);
 
-    private async Task<int> DetachAsync(AtlasState state, int? port, CancellationToken cancellationToken)
+    private async Task<int> DetachAsync(AtlasState state, int? port, Uri? origin, CancellationToken cancellationToken)
     {
         var (file, prefix) = Self();
         var start = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, CreateNoWindow = true, WorkingDirectory = state.Home };
-        foreach (var argument in prefix.Concat(["up", "--no-open"]).Concat(port is null ? [] : ["--port", port.Value.ToString()]))
+        foreach (var argument in prefix.Concat(["up", "--no-open"]).Concat(port is null ? [] : ["--port", port.Value.ToString()]).Concat(origin is null ? [] : ["--public-origin", origin.ToString()]))
             start.ArgumentList.Add(argument);
         start.Environment[AtlasState.HomeVariable] = state.Home;
         start.Environment["ATLAS_DETACHED"] = "1";
@@ -150,11 +152,12 @@ public sealed partial class AtlasCli
         return s.NeedsAttention == 0 ? text : text + $", {s.NeedsAttention} waiting for you";
     }
 
-    private async Task<int> StatusAsync(Arguments arguments, CancellationToken cancellationToken)
+    private Task<int> StatusAsync(Arguments arguments, CancellationToken cancellationToken) => ShowStatusAsync(State(), arguments, cancellationToken);
+    private async Task<int> ShowStatusAsync(AtlasState state, Arguments arguments, CancellationToken cancellationToken)
     {
         var json = arguments.Flag("json");
         arguments.Finish();
-        using var client = HostClient.TryConnect(State());
+        using var client = HostClient.TryConnect(state);
         if (client is null)
         {
             await (json ? WriteJsonAsync(new { running = false }) : output.WriteLineAsync("No host is running."));
@@ -167,6 +170,8 @@ public sealed partial class AtlasCli
             return ExitCode.Success;
         }
         await output.WriteLineAsync($"Running: {client.Host.Address} (process {client.Host.ProcessId}, version {status.Version}, since {status.StartedAt.ToLocalTime():g})");
+        foreach (var node in status.Nodes)
+            await output.WriteLineAsync($"\nnode {node.Name}  {node.State}, {node.Lag} events behind{string.Concat(node.Reasons.Select(r => "\n  " + r))}");
         foreach (var project in status.Projects)
         {
             await output.WriteLineAsync($"\n{project.Name}  [{project.Id[..8]}]\n  {Describe(project)}");
@@ -180,10 +185,10 @@ public sealed partial class AtlasCli
         return ExitCode.Success;
     }
 
-    private async Task<int> StopAsync(Arguments arguments, CancellationToken cancellationToken)
+    private Task<int> StopAsync(Arguments arguments, CancellationToken cancellationToken) => StopHostAsync(State(), arguments, cancellationToken);
+    private async Task<int> StopHostAsync(AtlasState state, Arguments arguments, CancellationToken cancellationToken)
     {
         arguments.Finish();
-        var state = State();
         using var client = HostClient.TryConnect(state);
         if (client is null)
         {

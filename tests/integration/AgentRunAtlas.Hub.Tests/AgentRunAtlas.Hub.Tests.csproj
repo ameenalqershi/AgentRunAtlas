@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../src/AgentRunAtlas.Cli/AgentRunAtlas.Cli.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../AgentRunAtlas.Host.Tests/Workspace.cs" Link="Workspace.cs" />
+  </ItemGroup>
+</Project>

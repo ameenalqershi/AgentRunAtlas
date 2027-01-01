@@ -10,7 +10,9 @@
     <Project Path="src/AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
     <Project Path="src/AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
     <Project Path="src/AgentRunAtlas.Host/AgentRunAtlas.Host.csproj" />
+    <Project Path="src/AgentRunAtlas.Hub/AgentRunAtlas.Hub.csproj" />
     <Project Path="src/AgentRunAtlas.Monitoring/AgentRunAtlas.Monitoring.csproj" />
+    <Project Path="src/AgentRunAtlas.Node/AgentRunAtlas.Node.csproj" />
     <Project Path="src/AgentRunAtlas.Planning/AgentRunAtlas.Planning.csproj" />
     <Project Path="src/AgentRunAtlas.Providers.Claude/AgentRunAtlas.Providers.Claude.csproj" />
     <Project Path="src/AgentRunAtlas.Providers.Codex/AgentRunAtlas.Providers.Codex.csproj" />
@@ -28,6 +30,7 @@
     <Project Path="tests/integration/AgentRunAtlas.FileSystem.Tests/AgentRunAtlas.FileSystem.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Git.Tests/AgentRunAtlas.Git.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Host.Tests/AgentRunAtlas.Host.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Hub.Tests/AgentRunAtlas.Hub.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Monitoring.Tests/AgentRunAtlas.Monitoring.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Planning.Tests/AgentRunAtlas.Planning.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj" />

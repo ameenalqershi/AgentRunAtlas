@@ -4,11 +4,13 @@ using System.Runtime.InteropServices;
 using AgentRunAtlas.Api.Dashboard;
 using AgentRunAtlas.Contracts;
 using AgentRunAtlas.Host.State;
+using AgentRunAtlas.Monitoring;
+using AgentRunAtlas.Node.Sync;
 
 namespace AgentRunAtlas.Host.Monitoring;
 
 /// <summary>All approved projects of one host process.</summary>
-public sealed class LocalRuntime(AtlasState state, RuntimeOptions options, string instanceId) : IDashboardSource, IAsyncDisposable
+public sealed class LocalRuntime(AtlasState state, RuntimeOptions options, string instanceId) : IDashboardSource, IActivityOutbox, IAsyncDisposable
 {
     public static string Version { get; } = typeof(LocalRuntime).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
     private readonly ConcurrentDictionary<string, ProjectRuntime> projects = new(StringComparer.Ordinal);
@@ -67,6 +69,9 @@ public sealed class LocalRuntime(AtlasState state, RuntimeOptions options, strin
     private void Forward(ProjectChange change) => Changed?.Invoke(change);
 
     public ProjectRuntime? Find(string project) => projects.GetValueOrDefault(project);
+
+    ProjectSummaryDto? IActivityOutbox.Summary(Guid project) => Find(project.ToString("D"))?.Summary();
+    MonitorActivityPage? IActivityOutbox.ReadActivity(Guid project, long after, int limit) => Find(project.ToString("D"))?.Store.ReadActivity(after, limit);
 
     public HostStatusDto Status() => new("AgentRunAtlas", Version, DashboardContract.Version, "local", instanceId, RuntimeInformation.RuntimeIdentifier, StartedAt, options.Clock.GetUtcNow(),
         [.. projects.Values.Select(p => p.Summary()).Concat(unavailable.Values.Select(u => new ProjectSummaryDto(u.Project.Id.ToString("D"), u.Project.Name, null, 0,

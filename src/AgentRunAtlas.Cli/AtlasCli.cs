@@ -54,6 +54,8 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
                 "hooks" => HooksAsync(arguments, cancellationToken),
                 "emit" => EmitAsync(arguments, cancellationToken),
                 "token" => TokenAsync(arguments, cancellationToken),
+                "hub" => HubAsync(arguments, cancellationToken),
+                "node" => NodeAsync(arguments, cancellationToken),
                 "panel" => PanelAsync(arguments, cancellationToken),
                 _ => throw new UsageException($"Unknown command: {command}")
             });
@@ -120,6 +122,7 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
           atlas watch [path]        Approve a project and monitor it until Ctrl+C.
               --logs claude,codex     Approve agent logs to read (or `none`).
               --name NAME  --port N  --no-open  --yes
+              --public-origin URL     Also accept this HTTPS name from a tunnel on this computer.
           atlas up [--detach]       Monitor every approved project.
           atlas open [--print]      Open the dashboard, or print a sign-in link.
           atlas status [--json]     Show the running host and its projects.
@@ -134,9 +137,14 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
 
         Integrations
           atlas hooks install|uninstall claude [path]   Preview; --apply writes.
-          atlas emit --project NAME [FILE]   Send one event in the generic format.
+          atlas emit --project NAME [FILE] [--stream]   Send one event, or one per line.
           atlas token --project NAME         Create a short ingestion token.
-          atlas panel [--project NAME] [--json] [--follow]
+          atlas panel [--project NAME] [--json] [--follow [--interval N] [--herdr]]
+
+        Several computers
+          atlas hub up [--listen IP:PORT --address HOST:PORT --allow-remote]
+          atlas hub enroll|nodes|approve NODE|revoke NODE|forget PROJECT|open|status|stop
+          atlas node join TICKET    Then share, unshare, status, rotate or leave.
 
         Exit codes: 0 success, 1 failure, 2 usage, 3 no running host, 4 rejected.
         State is kept in ATLAS_HOME or the per-user state directory, never in a project.

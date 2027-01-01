@@ -95,13 +95,14 @@ function Layout() {
       {(route.page === 'project' || hub) && (
         <nav className="tabs" aria-label="Views">
           {route.page === 'project'
-            ? TABS.map((tab) => <Link key={tab} to={projectPath(route.project, tab)} aria-current={tab === route.tab ? 'page' : undefined}>{TAB_NAMES[tab]}</Link>)
+            ? TABS.filter((tab) => !hub || tab === 'sessions').map((tab) => <Link key={tab} to={projectPath(route.project, tab)} aria-current={tab === route.tab ? 'page' : undefined}>{TAB_NAMES[tab]}</Link>)
             : <><Link to="/" aria-current={route.page === 'projects' ? 'page' : undefined}>Projects</Link><Link to="/fleet" aria-current={route.page === 'fleet' ? 'page' : undefined}>Fleet</Link></>}
         </nav>
       )}
       <main id="content" tabIndex={-1}>
         {connection === 'offline' && <div className="notice warning" role="status"><span aria-hidden="true">▲</span> The live connection is down. The last data stays visible while Atlas reconnects.</div>}
         {route.page === 'missing' ? <Empty title="Page not found"><Link to="/">All projects</Link></Empty>
+          : route.page === 'project' && hub && route.tab !== 'sessions' ? <Empty title="Not available on a hub">The map, files and repository stay on the project's own computer. <Link to={projectPath(route.project, 'sessions')}>Open its sessions</Link></Empty>
           : route.page === 'project' ? <ProjectPage key={route.project} project={route.project} tab={route.tab} item={route.item} />
           : <Loaded resource={status} what="projects">{(data) => route.page === 'fleet' ? <FleetView status={data} /> : <ProjectsView status={data} />}</Loaded>}
       </main>

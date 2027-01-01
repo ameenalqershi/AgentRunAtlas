@@ -10,8 +10,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../AgentRunAtlas.Host/AgentRunAtlas.Host.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Hub/AgentRunAtlas.Hub.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Hub.Tests" />
   </ItemGroup>
 </Project>

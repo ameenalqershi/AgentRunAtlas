@@ -1,3 +1,5 @@
+using AgentRunAtlas.Node.Sync;
+
 namespace AgentRunAtlas.Host.Monitoring;
 
 /// <summary>Cadence and bounds of one host. Tests shorten the intervals.</summary>
@@ -15,6 +17,7 @@ public sealed record RuntimeOptions
     /// <summary>Overrides for provider directories. Null uses the provider's own default.</summary>
     public string? ClaudeProjectsRoot { get; init; }
     public string? CodexSessionsRoot { get; init; }
+    public NodeTiming Node { get; init; } = new();
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public string ResolveClaudeRoot() => ClaudeProjectsRoot ?? Path.Combine(Absolute("CLAUDE_CONFIG_DIR") ?? Home(".claude"), "projects");

@@ -16,7 +16,7 @@ export class Atlas {
     ...process.env, ATLAS_HOME: join(this.root, 'state'), CLAUDE_CONFIG_DIR: join(this.root, 'claude'), CODEX_HOME: join(this.root, 'codex'),
     DOTNET_CLI_TELEMETRY_OPTOUT: '1', NO_PROXY: '127.0.0.1',
   };
-  #host: ChildProcess | undefined;
+  #hosts: ChildProcess[] = [];
 
   project(name: string, files: Record<string, string> = { 'src/main.cs': '// fixture' }): string {
     const path = join(this.root, name);
@@ -39,34 +39,40 @@ export class Atlas {
     return (await run(file, [...prefix, ...args], { env: this.#env })).stdout;
   }
   async start(port = 0): Promise<void> {
+    await this.run('is listening on', 'up', '--no-open', '--port', String(port));
+  }
+  async startHub(): Promise<void> {
+    await this.run('Add a computer with', 'hub', 'up', '--no-open', '--port', '0', '--listen', '127.0.0.1:0');
+  }
+  private async run(ready: string, ...args: string[]): Promise<void> {
     const [file, prefix] = CLI.endsWith('.dll') ? ['dotnet', [CLI]] : [CLI, []];
-    const host = spawn(file, [...prefix, 'up', '--no-open', '--port', String(port)], { env: this.#env, stdio: ['ignore', 'pipe', 'pipe'] });
-    this.#host = host;
-    await new Promise<void>((ready, fail) => {
+    const host = spawn(file, [...prefix, ...args], { env: this.#env, stdio: ['ignore', 'pipe', 'pipe'] });
+    this.#hosts.push(host);
+    await new Promise<void>((done, fail) => {
       let output = '';
       const read = (chunk: Buffer) => {
         output += chunk.toString();
-        if (output.includes('is listening on')) ready();
+        if (output.includes(ready)) done();
       };
       host.stdout!.on('data', read);
       host.stderr!.on('data', read);
       host.once('exit', (code) => fail(new Error(`The host ended with ${code}: ${output}`)));
     });
   }
-  /** Ends the host without a shutdown, as a crash does. */
+  /** Ends every process without a shutdown, as a crash does. */
   async kill(): Promise<void> {
-    const host = this.#host;
-    this.#host = undefined;
-    if (!host || host.exitCode !== null) return;
-    const ended = new Promise((done) => host.once('exit', done));
-    host.kill('SIGKILL');
-    await ended;
+    for (const host of this.#hosts.splice(0)) {
+      if (host.exitCode !== null) continue;
+      const ended = new Promise((done) => host.once('exit', done));
+      host.kill('SIGKILL');
+      await ended;
+    }
   }
   async address(): Promise<URL> {
     return new URL((JSON.parse(await this.cli('status', '--json')) as { address: string }).address);
   }
-  async signIn(page: Page): Promise<void> {
-    const link = /http:\/\/\S+#launch=\S+/.exec(await this.cli('open', '--print'))![0];
+  async signIn(page: Page, ...group: 'hub'[]): Promise<void> {
+    const link = /http:\/\/\S+#launch=\S+/.exec(await this.cli(...group, 'open', '--print'))![0];
     await page.goto(link);
   }
   async dispose(): Promise<void> {
