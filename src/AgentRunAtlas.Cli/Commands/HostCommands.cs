@@ -121,7 +121,7 @@ public sealed partial class AtlasCli
 
     private async Task<int> ShowLinkAsync(HostClient client, bool print, CancellationToken cancellationToken)
     {
-        var url = (await client.PostAsync("/control/launch", null, cancellationToken))!.Value.GetProperty("url").GetString()!;
+        var url = await client.CreateLaunchLinkAsync(cancellationToken);
         if (!print && interactive && OpenBrowser(url))
             await output.WriteLineAsync("The dashboard was opened in your browser.");
         else

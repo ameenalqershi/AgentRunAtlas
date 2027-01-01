@@ -8,6 +8,10 @@ import './ui/styles.css';
 // Take the one-time code out of the address before anything else can read or store it.
 const code = /^#launch=([0-9a-f]{64})$/i.exec(location.hash)?.[1];
 if (location.hash) history.replaceState(null, '', location.pathname);
+// A new link in a tab that already shows Atlas changes only the part after the #, which loads nothing.
+addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#launch=')) location.reload();
+});
 
 const client = new Client(sessionStorage);
 createRoot(document.getElementById('root')!).render(<StrictMode><App client={client} launchCode={code} /></StrictMode>);

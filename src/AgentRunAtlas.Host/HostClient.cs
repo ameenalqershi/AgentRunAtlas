@@ -2,14 +2,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AgentRunAtlas.Contracts;
-using AgentRunAtlas.Host;
 using AgentRunAtlas.Host.State;
 using AgentRunAtlas.Security;
 
-namespace AgentRunAtlas.Cli;
+namespace AgentRunAtlas.Host;
 
 /// <summary>Authenticated calls to the host that holds this state directory's lock.</summary>
-internal sealed class HostClient : IDisposable
+public sealed class HostClient : IDisposable
 {
     private readonly HttpClient http;
     public HostDescriptor Host { get; }
@@ -24,6 +23,10 @@ internal sealed class HostClient : IDisposable
 
     public static HostClient? TryConnect(AtlasState state) => state.RunningHost() is { } host ? new(state, host) : null;
     public static HostClient Connect(AtlasState state) => TryConnect(state) ?? throw new AtlasException("not-running", "No host is running. Start one with `atlas watch PATH` or `atlas up`.");
+
+    /// <summary>A link that signs one browser in, once, within two minutes.</summary>
+    public async Task<string> CreateLaunchLinkAsync(CancellationToken cancellationToken) => (await PostAsync("/control/launch", null, cancellationToken))?.GetProperty("url").GetString()
+        ?? throw new AtlasException("invalid-response", "The host returned no link.");
 
     public async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken) where T : class
     {

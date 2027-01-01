@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/apps/">
+    <Project Path="apps/desktop/AgentRunAtlas.Desktop.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/AgentRunAtlas.Api/AgentRunAtlas.Api.csproj" />
     <Project Path="src/AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" />

@@ -49,6 +49,9 @@ test('a real log reaches the page live, with no private text', async ({ atlas, p
   await expect(page.getByText('atlas open', { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  // A new link in the same tab differs only after the #, and still signs in.
+  await atlas.signIn(page);
+  await expect(page.getByRole('link', { name: 'alpha' })).toBeVisible();
 });
 
 test('projects stay separate through switching, a crash and recovery', async ({ atlas, page }) => {

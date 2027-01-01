@@ -33,7 +33,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
 main:focus { outline: none; }
 
 button, input, select { font: inherit; color: inherit; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 4px 12px; }
-button { cursor: pointer; } button:hover { border-color: var(--ink-2); }
+button { cursor: pointer; white-space: nowrap; } button:hover { border-color: var(--ink-2); }
 button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 button.text { border-color: transparent; background: none; color: var(--accent); padding: 4px 8px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
@@ -104,7 +104,7 @@ dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--s
 .stars svg { width: 100%; max-height: 68vh; border: 1px solid var(--grid); border-radius: 12px; background: var(--surface); } .stars .star { fill: var(--heat); stroke: var(--line); } .stars .directory { cursor: pointer; } .stars .directory .star { stroke: var(--accent); stroke-width: 2.5; } .stars .hit { fill: transparent; } .stars text { font-size: 11px; fill: var(--ink-2); text-anchor: middle; } .tip { padding: 6px 0; overflow-wrap: anywhere; min-height: 2.6em; } .crumbs { margin-bottom: 12px; overflow-wrap: anywhere; }
 
 .wide { gap: 16px; } .item { border-top: 1px solid var(--grid); padding-top: 10px; min-width: 0; } .item:first-child { border-top: 0; padding-top: 0; } .breaks { overflow-wrap: anywhere; }
-button.flush { padding: 0; min-height: 28px; text-align: left; color: var(--ink); } button.flush[aria-pressed="true"] { background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+button.flush { white-space: normal; padding: 0; min-height: 28px; text-align: left; color: var(--ink); } button.flush[aria-pressed="true"] { background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .limited { max-height: 420px; overflow: auto; }
 .files { margin-top: 10px; } .files > li { padding: 6px 0; border-top: 1px solid var(--grid); } .files summary { cursor: pointer; } .symbols { padding: 4px 0 4px 18px; } .symbols li { padding: 3px 0; }
 .mark { display: inline-block; width: 1.2em; font-family: var(--mono); font-weight: 700; } .mark.added { color: var(--good); } .mark.removed { color: var(--critical); } .mark.modified, .mark.moved { color: var(--accent); }
