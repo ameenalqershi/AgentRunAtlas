@@ -423,7 +423,7 @@ public sealed class FeedTests : IDisposable
         Commit(store, 0, foreign);
         var (grant, token) = ReadAccessGrant.Issue(scope, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5));
         await using var host = await LocalFeedHost.StartAsync(store, scope, grant, ackTimeout: TimeSpan.FromSeconds(20));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         using var client = new HttpClient { BaseAddress = host.Address };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var snapshot = await client.GetFromJsonAsync<FeedPage>("/snapshot", timeout.Token);

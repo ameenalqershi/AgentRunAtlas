@@ -18,9 +18,12 @@ namespace AgentRunAtlas.Api;
 /// public listener, query-string credential, or pre-commit publication.</summary>
 public sealed class LocalFeedHost : IAsyncDisposable
 {
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(10);
     private readonly WebApplication app;
+    private readonly FeedAccess access;
     public Uri Address { get; }
-    private LocalFeedHost(WebApplication app, Uri address) => (this.app, Address) = (app, address);
+    private LocalFeedHost(WebApplication app, FeedAccess access, Uri address) =>
+        (this.app, this.access, Address) = (app, access, address);
 
     public static async Task<LocalFeedHost> StartAsync(SqliteEventStore store, SourceScope scope,
         ReadAccessGrant grant, CancellationToken cancellationToken = default, TimeProvider? clock = null, TimeSpan? ackTimeout = null)
@@ -81,7 +84,7 @@ public sealed class LocalFeedHost : IAsyncDisposable
             var uri = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
             ValidateListener(uri);
             Volatile.Write(ref policy, new LocalRequestPolicy(uri.Port));
-            return new(app, uri);
+            return new(app, access, uri);
         }
         catch { await app.DisposeAsync(); throw; }
     }
@@ -122,5 +125,8 @@ public sealed class LocalFeedHost : IAsyncDisposable
         try
         { await app.StopAsync(); }
         finally { await app.DisposeAsync(); }
+        // SignalR cancels a stream when its connection ends but does not wait for it. A read
+        // may still hold the database, so the host is closed only when every stream has ended.
+        await access.DrainAsync(DrainTimeout);
     }
 }
