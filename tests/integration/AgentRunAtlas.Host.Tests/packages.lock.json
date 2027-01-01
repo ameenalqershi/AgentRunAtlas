@@ -260,6 +260,14 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "agentrunatlas": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Host": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Hub": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Mcp": "[0.6.0-preview.1, )"
+        }
+      },
       "agentrunatlas.api": {
         "type": "Project",
         "dependencies": {
@@ -426,14 +434,6 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.16, )"
-        }
-      },
-      "atlas": {
-        "type": "Project",
-        "dependencies": {
-          "AgentRunAtlas.Host": "[0.6.0-preview.1, )",
-          "AgentRunAtlas.Hub": "[0.6.0-preview.1, )",
-          "AgentRunAtlas.Mcp": "[0.6.0-preview.1, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {

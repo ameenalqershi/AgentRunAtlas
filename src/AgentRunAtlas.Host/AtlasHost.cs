@@ -33,7 +33,7 @@ public sealed class AtlasHost : IAsyncDisposable
     public static async Task<AtlasHost> StartAsync(AtlasState state, RuntimeOptions? options = null, int? port = null, CancellationToken cancellationToken = default, Uri? publicOrigin = null)
     {
         options ??= new();
-        var hostLock = state.TryLock() ?? throw new AtlasException("already-running", "A host is already running for this state directory. Use `atlas status` or `atlas open`.");
+        var hostLock = state.TryLock() ?? throw new AtlasException("already-running", "A host is already running for this state directory. Use `agentrunatlas status` or `agentrunatlas open`.");
         LocalRuntime? runtime = null;
         DashboardServer? server = null;
         AtlasHost? host = null;

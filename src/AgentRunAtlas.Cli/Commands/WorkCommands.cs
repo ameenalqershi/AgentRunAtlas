@@ -179,7 +179,7 @@ public sealed partial class AtlasCli
                     if (json)
                         await WriteJsonAsync(new { all.Tasks, all.Handoffs });
                     else if (all.Tasks.Count == 0)
-                        await output.WriteLineAsync("No task yet. Add one with `atlas tasks add ID --title TEXT --scope PATTERN`.");
+                        await output.WriteLineAsync("No task yet. Add one with `agentrunatlas tasks add ID --title TEXT --scope PATTERN`.");
                     else
                         foreach (var t in all.Tasks)
                             await output.WriteLineAsync($"{t.Id}  {t.State}, revision {t.Revision}{(t.Lease is null ? "" : $", held by {t.Lease.Agent} until {t.Lease.ExpiresAt.ToLocalTime():g}")}\n    {t.Title}\n    scope: {string.Join(' ', t.Scope)}");
@@ -244,7 +244,7 @@ public sealed partial class AtlasCli
             return ExitCode.Rejected;
         }
 
-        string Lease() => arguments.Option("lease") ?? Environment.GetEnvironmentVariable("ATLAS_LEASE") ?? throw new UsageException("Missing --lease: the token that `atlas tasks claim` printed.");
+        string Lease() => arguments.Option("lease") ?? Environment.GetEnvironmentVariable("ATLAS_LEASE") ?? throw new UsageException("Missing --lease: the token that `agentrunatlas tasks claim` printed.");
         TimeSpan Minutes() => TimeSpan.FromMinutes(arguments.Number("minutes", 1, 720) ?? 60);
         long? Revision() => arguments.Number("revision", 1, int.MaxValue);
         async Task<int> DoneAsync(CoordinatedTask task)

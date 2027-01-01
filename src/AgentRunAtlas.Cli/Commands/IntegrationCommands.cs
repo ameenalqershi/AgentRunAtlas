@@ -66,7 +66,7 @@ public sealed partial class AtlasCli
         arguments.Finish();
         var state = State();
         if (action == "install" && !state.Registry.Read().Any(p => ProjectRegistry.SamePath(p.Root, root)))
-            throw new AtlasException("project-not-found", "Approve the project first with `atlas watch` or `atlas projects add`.");
+            throw new AtlasException("project-not-found", "Approve the project first with `agentrunatlas watch` or `agentrunatlas projects add`.");
         var path = Path.Combine(root, ".claude", shared ? "settings.json" : "settings.local.json");
         string? before = File.Exists(path) ? await File.ReadAllTextAsync(path, cancellationToken) : null;
         JsonObject settings;
@@ -288,5 +288,5 @@ internal static class ClaudeHookSettings
     private static bool IsOurs(JsonNode? node) => node is JsonObject handler && handler["args"] is JsonArray { Count: >= 2 } args && handler["command"] is JsonValue &&
         args.Select(a => a is JsonValue v && v.TryGetValue<string>(out var text) ? text : null).ToArray() is var values &&
         Array.IndexOf(values, "hook") is >= 0 and var index && index + 1 < values.Length && values[index + 1] == "claude" &&
-        (Path.GetFileNameWithoutExtension(handler["command"]!.ToString()) is "atlas" || values[..index].Any(v => v is not null && Path.GetFileName(v) == "atlas.dll"));
+        (Path.GetFileNameWithoutExtension(handler["command"]!.ToString()) is "agentrunatlas" || values[..index].Any(v => v is not null && Path.GetFileName(v) == "agentrunatlas.dll"));
 }

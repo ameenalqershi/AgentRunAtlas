@@ -105,7 +105,7 @@ internal sealed class NodeEndpoints(HubRuntime runtime)
             var (node, problem) = runtime.Registry.Enroll(request.Code, request.Name, device, key, request.Version);
             result = node is not null ? Results.Ok(new EnrollResponse(node.Id, NodeProtocol.Version, NodeProtocol.Capabilities)) : problem switch
             {
-                "invalid-code" => DashboardEndpoints.Problem(403, problem, "The code expired or was already used. Create a new one with `atlas hub enroll`."),
+                "invalid-code" => DashboardEndpoints.Problem(403, problem, "The code expired or was already used. Create a new one with `agentrunatlas hub enroll`."),
                 "device-already-enrolled" => DashboardEndpoints.Problem(409, problem, "This computer already joined. Revoke the old node on the hub first."),
                 _ => DashboardEndpoints.Problem(409, problem!, "The hub cannot add this node.")
             };

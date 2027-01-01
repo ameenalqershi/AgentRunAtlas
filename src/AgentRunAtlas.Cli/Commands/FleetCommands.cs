@@ -24,11 +24,11 @@ public sealed partial class AtlasCli
                 return await HubUpAsync(state, arguments, cancellationToken);
             case "enroll":
                 arguments.Finish();
-                var settings = HubSettings.Read(state) ?? throw new AtlasException("hub-not-started", "Start the hub once with `atlas hub up` first.");
+                var settings = HubSettings.Read(state) ?? throw new AtlasException("hub-not-started", "Start the hub once with `agentrunatlas hub up` first.");
                 using (var certificate = HubSettings.Certificate(state))
                 {
                     var ticket = new JoinTicket(HubSettings.Uri(settings.Address), HubSettings.Pin(certificate), new NodeRegistry(state, runtime.Clock).CreateCode());
-                    await output.WriteLineAsync($"Run this once on the other computer within {NodeRegistry.CodeLifetime.TotalMinutes:0} minutes:\n\n  atlas node join {ticket}\n\nThen compare the fingerprint in `atlas hub nodes` and approve the node.");
+                    await output.WriteLineAsync($"Run this once on the other computer within {NodeRegistry.CodeLifetime.TotalMinutes:0} minutes:\n\n  agentrunatlas node join {ticket}\n\nThen compare the fingerprint in `agentrunatlas hub nodes` and approve the node.");
                 }
                 return ExitCode.Success;
             case "nodes":
@@ -47,7 +47,7 @@ public sealed partial class AtlasCli
                 }
                 if (!registry.SetState(node.Id, approve ? NodeState.Approved : NodeState.Revoked))
                     throw new AtlasException("node-revoked", "This node is revoked. It must join again as a new node.");
-                await output.WriteLineAsync(approve ? $"Approved {node.Name}. It connects within one minute." : $"Revoked {node.Name}. Data that it already sent is kept; `atlas hub forget PROJECT` deletes it.");
+                await output.WriteLineAsync(approve ? $"Approved {node.Name}. It connects within one minute." : $"Revoked {node.Name}. Data that it already sent is kept; `agentrunatlas hub forget PROJECT` deletes it.");
                 return ExitCode.Success;
             case "forget":
                 return await HubForgetAsync(state, arguments, cancellationToken);
@@ -88,7 +88,7 @@ public sealed partial class AtlasCli
         await output.WriteLineAsync($"AgentRunAtlas hub {LocalRuntime.Version}\n  dashboard  {hub.Descriptor.Address} (this computer only)\n  nodes      https://{hub.NodeEndpoint} (signed requests only), announced as {settings.Address}");
         using (var client = HostClient.Connect(state))
             await ShowLinkAsync(client, print: noOpen, cancellationToken);
-        await output.WriteLineAsync("Add a computer with `atlas hub enroll`. Press Ctrl+C to stop.");
+        await output.WriteLineAsync("Add a computer with `agentrunatlas hub enroll`. Press Ctrl+C to stop.");
         try
         { await hub.StopRequested.WaitAsync(cancellationToken); }
         catch (OperationCanceledException) { }
@@ -103,7 +103,7 @@ public sealed partial class AtlasCli
         if (json)
             await WriteJsonAsync(nodes.Select(n => new { n.Id, n.Name, state = n.State.ToString().ToLowerInvariant(), n.Fingerprint, n.Version, n.EnrolledAt, n.LastSeenAt }));
         else if (nodes.Count == 0)
-            await output.WriteLineAsync("No node joined yet. Create a code with `atlas hub enroll`.");
+            await output.WriteLineAsync("No node joined yet. Create a code with `agentrunatlas hub enroll`.");
         else
             foreach (var node in nodes)
                 await output.WriteLineAsync($"{node.Id[..8]}  {node.State.ToString().ToLowerInvariant(),-9} {node.Name}\n          fingerprint {node.Fingerprint}, last contact {node.LastSeenAt?.ToLocalTime().ToString("g") ?? "never"}");
@@ -120,7 +120,7 @@ public sealed partial class AtlasCli
         if (matches.Length > 1 && matches.Where(n => n.State != NodeState.Revoked).ToArray() is { Length: 1 } current)
             matches = current;
         return matches.Length == 1 ? matches[0] : throw new AtlasException(matches.Length == 0 ? "node-not-found" : "node-ambiguous",
-            matches.Length == 0 ? "No node matches. `atlas hub nodes` lists them." : "More than one node matches. Use its identifier.");
+            matches.Length == 0 ? "No node matches. `agentrunatlas hub nodes` lists them." : "More than one node matches. Use its identifier.");
     }
 
     private async Task<int> HubForgetAsync(AtlasState state, Arguments arguments, CancellationToken cancellationToken)
@@ -145,7 +145,7 @@ public sealed partial class AtlasCli
                 registry.Forget(project.Id);
                 state.DeleteProjectData(AtlasId.Parse(project.Id));
             }
-        await output.WriteLineAsync($"Deleted {project.Summary.Name} from the hub. If its computer still shares it, it arrives again; use `atlas node unshare` there.");
+        await output.WriteLineAsync($"Deleted {project.Summary.Name} from the hub. If its computer still shares it, it arrives again; use `agentrunatlas node unshare` there.");
         return ExitCode.Success;
     }
 
@@ -170,7 +170,7 @@ public sealed partial class AtlasCli
                 }
                 NodeSettings.Update(state, m => m is null ? null : m with { Shared = [.. m.Shared.Where(p => p != project.Id).Concat(share ? [project.Id] : [])] });
                 await ReloadAsync(state, cancellationToken);
-                await output.WriteLineAsync(share ? $"{project.Name} is shared with the hub." : $"{project.Name} is no longer sent. The hub keeps what it has; `atlas hub forget` deletes it there.");
+                await output.WriteLineAsync(share ? $"{project.Name} is shared with the hub." : $"{project.Name} is no longer sent. The hub keeps what it has; `agentrunatlas hub forget` deletes it there.");
                 return ExitCode.Success;
             case "status":
                 return await NodeStatusAsync(state, arguments, cancellationToken);
@@ -185,21 +185,21 @@ public sealed partial class AtlasCli
                 arguments.Finish();
                 NodeSettings.Delete(state);
                 await ReloadAsync(state, cancellationToken);
-                await output.WriteLineAsync("This computer left the hub and its key was deleted. Revoke the node on the hub with `atlas hub revoke`.");
+                await output.WriteLineAsync("This computer left the hub and its key was deleted. Revoke the node on the hub with `agentrunatlas hub revoke`.");
                 return ExitCode.Success;
             default:
                 throw new UsageException($"Unknown node action: {action}");
         }
     }
-    private static NodeMembership Membership(AtlasState state) => NodeSettings.Read(state) ?? throw new AtlasException("not-joined", "This computer has not joined a hub. Use `atlas node join`.");
+    private static NodeMembership Membership(AtlasState state) => NodeSettings.Read(state) ?? throw new AtlasException("not-joined", "This computer has not joined a hub. Use `agentrunatlas node join`.");
 
     private async Task<int> JoinAsync(AtlasState state, Arguments arguments, CancellationToken cancellationToken)
     {
         var (text, name, yes) = (arguments.Required("TICKET"), (arguments.Option("name") ?? Environment.MachineName).Trim(), arguments.Flag("yes"));
         arguments.Finish();
-        var ticket = JoinTicket.Parse(text) ?? throw new AtlasException("ticket-invalid", "This is not a complete join ticket. Copy the whole line from `atlas hub enroll`.");
+        var ticket = JoinTicket.Parse(text) ?? throw new AtlasException("ticket-invalid", "This is not a complete join ticket. Copy the whole line from `agentrunatlas hub enroll`.");
         if (NodeSettings.Read(state) is { } old)
-            throw new AtlasException("already-joined", $"This computer already joined {old.Hub.Authority}. Use `atlas node leave` first.");
+            throw new AtlasException("already-joined", $"This computer already joined {old.Hub.Authority}. Use `agentrunatlas node leave` first.");
         if (!await ConfirmAsync($"Join the hub at {ticket.Hub.Authority} as \"{name}\"? No project is shared until you choose one.", yes))
         {
             await output.WriteLineAsync("Nothing was changed. Use --yes to confirm.");
@@ -216,7 +216,7 @@ public sealed partial class AtlasCli
         }
         catch (HubException ex) { throw new AtlasException(ex.Code, ex.Message, ex); }
         await ReloadAsync(state, cancellationToken);
-        await output.WriteLineAsync($"Joined {ticket.Hub.Authority} as {name}.\n  fingerprint {NodeSignature.Fingerprint(membership.PublicKey())}\n\nThe hub's owner must compare this fingerprint and run `atlas hub approve \"{name}\"`.\nChoose what to send with `atlas node share PROJECT`.");
+        await output.WriteLineAsync($"Joined {ticket.Hub.Authority} as {name}.\n  fingerprint {NodeSignature.Fingerprint(membership.PublicKey())}\n\nThe hub's owner must compare this fingerprint and run `agentrunatlas hub approve \"{name}\"`.\nChoose what to send with `agentrunatlas node share PROJECT`.");
         return ExitCode.Success;
     }
 
@@ -232,7 +232,7 @@ public sealed partial class AtlasCli
             await WriteJsonAsync(new { hub = membership.Hub, membership.Name, membership.NodeId, fingerprint = NodeSignature.Fingerprint(membership.PublicKey()), membership.Shared, running = client is not null, status });
             return ExitCode.Success;
         }
-        await output.WriteLineAsync($"{membership.Name} at {membership.Hub.Authority}\n  fingerprint {NodeSignature.Fingerprint(membership.PublicKey())}\n  state       {(status is null ? "not running (start with `atlas up`)" : status.State)}{(status?.Error is { } problem ? " - " + problem : "")}");
+        await output.WriteLineAsync($"{membership.Name} at {membership.Hub.Authority}\n  fingerprint {NodeSignature.Fingerprint(membership.PublicKey())}\n  state       {(status is null ? "not running (start with `agentrunatlas up`)" : status.State)}{(status?.Error is { } problem ? " - " + problem : "")}");
         var names = state.Registry.Read().ToDictionary(p => p.Id, p => p.Name);
         foreach (var id in membership.Shared)
         {
@@ -240,7 +240,7 @@ public sealed partial class AtlasCli
             await output.WriteLineAsync($"  {names.GetValueOrDefault(id, id.ToString("D")[..8])}  {(progress is null ? "waiting" : $"{progress.Acknowledged} of {progress.High} events accepted{(progress.Problem is null ? "" : " - " + progress.Problem)}")}");
         }
         if (membership.Shared.Count == 0)
-            await output.WriteLineAsync("  No project is shared. Use `atlas node share PROJECT`.");
+            await output.WriteLineAsync("  No project is shared. Use `agentrunatlas node share PROJECT`.");
         return ExitCode.Success;
     }
 

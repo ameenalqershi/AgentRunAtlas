@@ -23,7 +23,7 @@ public sealed class CliTests : IDisposable
         var (code, output, error) = await work.CliAsync(line.Split(' '));
         Assert.Equal(ExitCode.Usage, code);
         Assert.Empty(output);
-        Assert.Contains("atlas help", error);
+        Assert.Contains("agentrunatlas help", error);
         Assert.False(File.Exists(Path.Combine(work.Home, "registry.json")));
     }
 
@@ -152,13 +152,13 @@ public sealed class CliTests : IDisposable
         File.WriteAllText(path, original);
         // Unit level: the command line test host is not named atlas.
         var settings = JsonNode.Parse(original)!.AsObject();
-        ClaudeHookSettings.Update(settings, true, "/opt/atlas", ["hook", "claude"]);
+        ClaudeHookSettings.Update(settings, true, "/opt/agentrunatlas", ["hook", "claude"]);
         var once = settings.ToJsonString();
-        ClaudeHookSettings.Update(settings, true, "/opt/atlas", ["hook", "claude"]);
+        ClaudeHookSettings.Update(settings, true, "/opt/agentrunatlas", ["hook", "claude"]);
         Assert.Equal(once, settings.ToJsonString());
         Assert.Equal(2, settings["hooks"]!["PreToolUse"]!.AsArray().Count);
         Assert.Null(settings["hooks"]!["SessionEnd"]![0]!["hooks"]![0]!["async"]);
-        ClaudeHookSettings.Update(settings, false, "/opt/atlas", []);
+        ClaudeHookSettings.Update(settings, false, "/opt/agentrunatlas", []);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), settings));
         Assert.Equal(0, (await work.CliAsync("hooks", "install", "claude", alpha, "--apply")).Code);
         Assert.Contains("mine.sh", File.ReadAllText(path));

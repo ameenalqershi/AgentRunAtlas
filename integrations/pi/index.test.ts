@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { connect, Reporter, todos } from "./index.ts";
 
-const CLI = process.env.ATLAS_CLI ?? resolve(import.meta.dirname, "../../src/AgentRunAtlas.Cli/bin/Release/net10.0/atlas.dll");
+const CLI = process.env.ATLAS_CLI ?? resolve(import.meta.dirname, "../../src/AgentRunAtlas.Cli/bin/Release/net10.0/agentrunatlas.dll");
 const posix = process.platform !== "win32";
 
 function harness(create: (session: string, cwd: string) => Reporter) {
@@ -84,7 +84,7 @@ test("events reach a real Atlas store", { skip: !posix || !existsSync(CLI) }, as
   const root = folder(t);
   const project = join(root, "project");
   const env = { ...process.env, ATLAS_HOME: join(root, "state") };
-  const command = join(root, "atlas");
+  const command = join(root, "agentrunatlas");
   writeFileSync(command, `#!/bin/sh\nATLAS_HOME='${env.ATLAS_HOME}' exec ${CLI.endsWith(".dll") ? `dotnet '${CLI}'` : `'${CLI}'`} "$@"\n`);
   chmodSync(command, 0o755);
   mkdirSync(project);

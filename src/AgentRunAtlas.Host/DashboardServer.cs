@@ -100,7 +100,7 @@ public sealed class DashboardServer : IAsyncDisposable
     /// <summary>Ambient configuration must not add a listener, a hosting plug-in or forwarded headers.</summary>
     public static WebApplicationBuilder CreateBuilder()
     {
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ApplicationName = "atlas" });
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ApplicationName = "agentrunatlas" });
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection();
         builder.WebHost.UseSetting(WebHostDefaults.PreventHostingStartupKey, "true");
@@ -131,7 +131,7 @@ public sealed class DashboardServer : IAsyncDisposable
         app.MapDashboard();
         var control = app.MapGroup("/control").AddEndpointFilter(async (invocation, next) =>
             access.Resolve(invocation.HttpContext)?.Rights.HasFlag(AccessRights.Control) == true
-                ? await next(invocation) : DashboardEndpoints.Problem(403, "owner-proof-required", "Use the atlas command on this computer."));
+                ? await next(invocation) : DashboardEndpoints.Problem(403, "owner-proof-required", "Use the agentrunatlas command on this computer."));
         control.MapPost("/launch", () => Results.Ok(new LaunchResult($"{publicOrigin ?? Descriptor.Address}#launch={Access.IssueLaunchCode()}")));
         control.MapPost("/stop", () =>
         {

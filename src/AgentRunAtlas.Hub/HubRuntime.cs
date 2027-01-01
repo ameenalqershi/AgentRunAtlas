@@ -169,7 +169,7 @@ public sealed class HubRuntime : IDashboardSource, IDisposable
         if (now - duplicate < TimeSpan.FromMinutes(10))
             problems.Add("Two computers use this node's identity; revoke it and join again on each computer");
         if (owned.Any(p => p.Problem == "node-history-behind"))
-            problems.Add("A project's history on the node was reset; run `atlas hub forget PROJECT` to receive it again");
+            problems.Add("A project's history on the node was reset; run `agentrunatlas hub forget PROJECT` to receive it again");
         if (owned.Any(p => p.Problem == "events-rejected"))
             problems.Add("The hub refused events of a project");
         problems.AddRange(records.SelectMany(r => r.Summary.Sources.Where(s => s.State == "error").Select(s => $"{r.Summary.Name}: source {s.Source} reports an error")).Take(5));

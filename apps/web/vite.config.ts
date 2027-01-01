@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-// The host embeds `dist`. In development, requests go to a host started with `atlas up`.
+// The host embeds `dist`. In development, requests go to a host started with `agentrunatlas up`.
 const host = process.env.ATLAS_HOST ?? 'http://127.0.0.1:47820';
 
 export default defineConfig({

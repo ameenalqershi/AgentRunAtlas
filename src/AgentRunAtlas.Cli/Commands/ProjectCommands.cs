@@ -70,7 +70,7 @@ public sealed partial class AtlasCli
                 if (json)
                     await WriteJsonAsync(projects.Select(p => new { id = p.Id, p.Name, p.Root, logs = p.Logs.Select(l => l.ToString().ToLowerInvariant()), p.RetentionDays, exists = Directory.Exists(p.Root) }));
                 else if (projects.Count == 0)
-                    await output.WriteLineAsync("No project is approved. Start with `atlas watch PATH`.");
+                    await output.WriteLineAsync("No project is approved. Start with `agentrunatlas watch PATH`.");
                 else
                     foreach (var p in projects)
                         await output.WriteLineAsync($"{p.Id.ToString("D")[..8]}  {p.Name}\n          {p.Root}{(Directory.Exists(p.Root) ? "" : "  (missing)")}\n          logs: {(p.Logs.Count == 0 ? "none" : string.Join(", ", p.Logs).ToLowerInvariant())}; kept {p.RetentionDays} days");
@@ -228,7 +228,7 @@ public sealed partial class AtlasCli
         var (file, prefix) = Self();
         string[] command = [file, .. prefix, "up", "--no-open"];
         if (command.Any(c => c.IndexOfAny(['"', '\n', '\r', '%', '\\']) >= 0 && !OperatingSystem.IsWindows() || c.Contains('"')))
-            throw new AtlasException("path-unsupported", "The atlas program path contains a character that a service file cannot represent safely.");
+            throw new AtlasException("path-unsupported", "The agentrunatlas program path contains a character that a service file cannot represent safely.");
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var stateHome = Path.GetFullPath(home ?? AtlasState.DefaultHome());
         if (OperatingSystem.IsWindows())

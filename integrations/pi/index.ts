@@ -8,11 +8,11 @@ type Json = Record<string, unknown>;
 interface Context { cwd: string; sessionManager: { getSessionId(): string } }
 interface Pi { on(event: string, handler: (event: any, ctx: Context) => unknown): void }
 
-const COMMAND = process.env.ATLAS_COMMAND ?? "atlas";
+const COMMAND = process.env.ATLAS_COMMAND ?? "agentrunatlas";
 const MAX_QUEUE = 256 * 1024;
 const WRITES = new Set(["write", "edit"]);
 
-/** One `atlas emit --stream` process for a session. Every failure ends reporting, never pi's work. */
+/** One `agentrunatlas emit --stream` process for a session. Every failure ends reporting, never pi's work. */
 export class Reporter {
   #child: ChildProcess | undefined;
   #count = 0;

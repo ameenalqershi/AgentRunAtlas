@@ -25,7 +25,7 @@ internal static class Program
         }
         catch (Exception ex) when (ex is AtlasException or DllNotFoundException or ApplicationException)
         {
-            Console.Error.WriteLine(ex is DllNotFoundException ? $"The web view of this system is missing. See docs/getting-started.md, or use `atlas open`.\n{ex.Message}" : ex.Message);
+            Console.Error.WriteLine(ex is DllNotFoundException ? $"The web view of this system is missing. See docs/getting-started.md, or use `agentrunatlas open`.\n{ex.Message}" : ex.Message);
             return 1;
         }
     }

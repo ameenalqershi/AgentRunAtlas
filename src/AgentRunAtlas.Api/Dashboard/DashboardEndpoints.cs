@@ -71,7 +71,7 @@ public static class DashboardEndpoints
             var request = await ReadAsync<CodeRequest>(context, 512);
             return access.Registry.Redeem(request?.Code, AccessRights.Read | AccessRights.Export | AccessRights.Delete) is { } issued
                 ? Results.Ok(new { token = issued.Token, expiresAt = issued.Session.ExpiresAt, renewableUntil = issued.Session.RenewableUntil })
-                : Problem(401, "invalid-code", "The link expired or was already used. Run `atlas open` for a new one.");
+                : Problem(401, "invalid-code", "The link expired or was already used. Run `agentrunatlas open` for a new one.");
         });
         auth.MapPost("/renew", (HttpContext context) => access.Registry.Renew(DashboardAccess.BearerToken(context)) is { } session
             ? Results.Ok(new { expiresAt = session.ExpiresAt, renewableUntil = session.RenewableUntil }) : Unauthorized());
@@ -157,7 +157,7 @@ public static class DashboardEndpoints
     }
 
     public static IResult Problem(int status, string code, string message) => Results.Json(new ProblemDto(code, message), statusCode: status);
-    private static IResult Unauthorized() => Problem(401, "sign-in-required", "Run `atlas open` to sign in.");
+    private static IResult Unauthorized() => Problem(401, "sign-in-required", "Run `agentrunatlas open` to sign in.");
     private static IResult NotFound() => Problem(404, "not-found", "Not found.");
     private static IResult InvalidRange() => Problem(400, "invalid-range", "The requested range is invalid.");
 

@@ -28,5 +28,5 @@ pack() { # project, archive name
   fi
   echo "$folder"
 }
-pack src/AgentRunAtlas.Cli atlas
-pack apps/desktop atlas-desktop
+pack src/AgentRunAtlas.Cli agentrunatlas
+pack apps/desktop agentrunatlas-desktop

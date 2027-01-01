@@ -14,7 +14,7 @@ export function ProjectsView({ status }: { status: HostStatus }) {
         <h1>Projects</h1>
         {status.projects.length > 5 && <input type="search" aria-label="Filter projects" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />}
       </div>
-      {status.projects.length === 0 ? <Empty title="No project yet">{status.role === 'hub' ? 'Projects appear when an approved node sends data.' : <>Run <code>atlas watch PATH</code> to approve a project.</>}</Empty>
+      {status.projects.length === 0 ? <Empty title="No project yet">{status.role === 'hub' ? 'Projects appear when an approved node sends data.' : <>Run <code>agentrunatlas watch PATH</code> to approve a project.</>}</Empty>
         : projects.length === 0 ? <Empty title="No project matches the filter" />
         : <ul className="cards">{projects.map((p) => <ProjectCard key={p.id} project={p} node={p.nodeId ? nodes.get(p.nodeId) : undefined} />)}</ul>}
       <p className="foot">{status.product} {status.version} on {status.platform}. Started <Time value={status.startedAt} />.</p>

@@ -57,7 +57,7 @@ public sealed partial class AtlasCli
         arguments.Finish();
         var state = State();
         if (state.Registry.Read().Count == 0)
-            throw new AtlasException("no-projects", "No project is approved. Start with `atlas watch PATH`.");
+            throw new AtlasException("no-projects", "No project is approved. Start with `agentrunatlas watch PATH`.");
         using (var running = HostClient.TryConnect(state))
             if (running is not null)
             {
@@ -85,7 +85,7 @@ public sealed partial class AtlasCli
     }
 
     private static (string File, string[] Prefix) Self() => Environment.ProcessPath is { } path && Path.GetFileNameWithoutExtension(path) != "dotnet"
-        ? (path, []) : (Environment.ProcessPath ?? throw new AtlasException("self-unknown", "The atlas program path is unknown."), [Path.Combine(AppContext.BaseDirectory, "atlas.dll")]);
+        ? (path, []) : (Environment.ProcessPath ?? throw new AtlasException("self-unknown", "The agentrunatlas program path is unknown."), [Path.Combine(AppContext.BaseDirectory, "agentrunatlas.dll")]);
 
     private async Task<int> DetachAsync(AtlasState state, int? port, Uri? origin, CancellationToken cancellationToken)
     {
@@ -102,7 +102,7 @@ public sealed partial class AtlasCli
             await Task.Delay(100, cancellationToken);
             if (state.RunningHost() is { } host && host.ProcessId == process.Id)
             {
-                await output.WriteLineAsync($"The host runs in the background (process {process.Id}) at {host.Address}. Use `atlas open` or `atlas stop`.");
+                await output.WriteLineAsync($"The host runs in the background (process {process.Id}) at {host.Address}. Use `agentrunatlas open` or `agentrunatlas stop`.");
                 return ExitCode.Success;
             }
             if (process.HasExited)

@@ -19,7 +19,7 @@ export function TasksView({ project }: { project: string }) {
             <div className="stack">
               <Proposals items={data.proposals.filter((p) => p.state === 'proposed')} />
               <Panel title={count(data.tasks.length, 'task')}>
-                {data.tasks.length === 0 ? <Empty title="No coordinated task yet">Add one with <code>atlas tasks add ID --title TEXT --scope PATTERN</code>.</Empty>
+                {data.tasks.length === 0 ? <Empty title="No coordinated task yet">Add one with <code>agentrunatlas tasks add ID --title TEXT --scope PATTERN</code>.</Empty>
                   : <ul className="stack">{data.tasks.map((t) => <TaskItem key={t.id} task={t} selected={t.id === task} onSelect={() => setTask(t.id === task ? undefined : t.id)} handoffs={data.handoffs.filter((h) => h.taskId === t.id)} />)}</ul>}
               </Panel>
               <History data={data} />
@@ -40,7 +40,7 @@ function Proposals({ items }: { items: Proposal[] }) {
   return (
     <Panel title={`${count(items.length, 'action')} waiting for approval`}>
       <ul className="stack">{items.map((p) => (
-        <li key={p.id} className="item"><strong className="breaks">{p.preview}</strong><p className="muted">{p.agent} for {p.taskId}: {p.reason}</p><p className="muted">To decide, run <code>atlas actions approve {p.id.slice(0, 8)}</code> or <code>atlas actions deny {p.id.slice(0, 8)}</code>.</p></li>
+        <li key={p.id} className="item"><strong className="breaks">{p.preview}</strong><p className="muted">{p.agent} for {p.taskId}: {p.reason}</p><p className="muted">To decide, run <code>agentrunatlas actions approve {p.id.slice(0, 8)}</code> or <code>agentrunatlas actions deny {p.id.slice(0, 8)}</code>.</p></li>
       ))}</ul>
     </Panel>
   );
@@ -78,7 +78,7 @@ function EvidencePanel({ project, task }: { project: string; task: string | unde
   return (
     <Panel title="Evidence">
       <Loaded resource={page} what="evidence">{(data) => !data.intact ? <div className="notice critical" role="alert"><span aria-hidden="true">✕</span> The evidence ledger was changed at receipt {data.firstBadSequence}. Nothing in it can be trusted.</div>
-        : data.items.length === 0 ? <Empty title="No evidence">Add it with <code>atlas evidence add</code> or <code>atlas evidence sync</code>.</Empty> : (
+        : data.items.length === 0 ? <Empty title="No evidence">Add it with <code>agentrunatlas evidence add</code> or <code>agentrunatlas evidence sync</code>.</Empty> : (
           <>
             <ul className="activity">{data.items.map((e) => <EvidenceItem key={e.sequence} item={e} />)}</ul>
             <div className="actions">{before && <button type="button" onClick={() => setBefore(undefined)}>Newest</button>}{data.next && <button type="button" onClick={() => setBefore(data.next)}>Older</button>}</div>

@@ -46,7 +46,7 @@ test('a real log reaches the page live, with no private text', async ({ atlas, p
   await page.reload();
   await expect(page.getByText('No session yet')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByText('atlas open', { exact: true })).toBeVisible();
+  await expect(page.getByText('agentrunatlas open', { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   // A new link in the same tab differs only after the #, and still signs in.

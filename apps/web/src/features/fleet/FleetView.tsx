@@ -6,7 +6,7 @@ export function FleetView({ status }: { status: HostStatus }) {
   return (
     <>
       <div className="heading"><h1>Fleet</h1></div>
-      {status.nodes.length === 0 ? <Empty title="No node yet">Create a code with <code>atlas hub enroll</code>, then run <code>atlas node join</code> on the other computer.</Empty> : (
+      {status.nodes.length === 0 ? <Empty title="No node yet">Create a code with <code>agentrunatlas hub enroll</code>, then run <code>agentrunatlas node join</code> on the other computer.</Empty> : (
         <div className="scroll" tabIndex={0} role="region" aria-label="Nodes"><table>
           <thead><tr><th scope="col">Node</th><th scope="col">State</th><th scope="col">Last contact</th><th scope="col">Last observation</th><th scope="col" className="num">Events behind</th><th scope="col" className="num">Gaps</th><th scope="col" className="num">Clock offset</th></tr></thead>
           <tbody>{status.nodes.map((n) => (

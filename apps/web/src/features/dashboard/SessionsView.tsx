@@ -66,7 +66,7 @@ function NoSessions({ sources }: { sources: SourceHealth[] }) {
   return (
     <Empty title="No session yet">
       {logs.length > 0 && logs.every((s) => s.state === 'notApproved')
-        ? <>No agent log is approved for this project. Run <code>atlas projects logs NAME --logs claude,codex</code>.</>
+        ? <>No agent log is approved for this project. Run <code>agentrunatlas projects logs NAME --logs claude,codex</code>.</>
         : 'A session appears when an approved agent works in this project.'}
     </Empty>
   );

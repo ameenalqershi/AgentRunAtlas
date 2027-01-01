@@ -119,14 +119,14 @@ jobs:
       - name: Check the unpacked program on this platform
         run: |
           mkdir unpacked
-          if [[ "$RUNNER_OS" == Windows ]]; then 7z x -bso0 -ounpacked artifacts/atlas-[0-9]*.zip; else tar -C unpacked -xzf artifacts/atlas-[0-9]*.tar.gz; fi
-          eng/smoke.sh "$(ls unpacked/atlas-*/atlas unpacked/atlas-*/atlas.exe 2>/dev/null | head -1)"
+          if [[ "$RUNNER_OS" == Windows ]]; then 7z x -bso0 -ounpacked artifacts/agentrunatlas-[0-9]*.zip; else tar -C unpacked -xzf artifacts/agentrunatlas-[0-9]*.tar.gz; fi
+          eng/smoke.sh "$(ls unpacked/agentrunatlas-*/agentrunatlas unpacked/agentrunatlas-*/agentrunatlas.exe 2>/dev/null | head -1)"
       - name: List the components
         run: |
           (cd apps/web && npm sbom --omit dev --sbom-format cyclonedx) > artifacts/web-${{ matrix.rid }}.cdx.json
           dotnet tool install CycloneDX --version 6.3.2 --tool-path .tools
-          .tools/dotnet-CycloneDX src/AgentRunAtlas.Cli/AgentRunAtlas.Cli.csproj -rs -o artifacts -fn atlas-${{ matrix.rid }}.cdx.json -F Json
-          .tools/dotnet-CycloneDX apps/desktop/AgentRunAtlas.Desktop.csproj -rs -o artifacts -fn atlas-desktop-${{ matrix.rid }}.cdx.json -F Json
+          .tools/dotnet-CycloneDX src/AgentRunAtlas.Cli/AgentRunAtlas.Cli.csproj -rs -o artifacts -fn agentrunatlas-${{ matrix.rid }}.cdx.json -F Json
+          .tools/dotnet-CycloneDX apps/desktop/AgentRunAtlas.Desktop.csproj -rs -o artifacts -fn agentrunatlas-desktop-${{ matrix.rid }}.cdx.json -F Json
       - name: Record checksums
         run: cd artifacts && (command -v sha256sum >/dev/null && sha256sum * || shasum -a 256 *) > ../SHA256SUMS-${{ matrix.rid }}.txt && mv ../SHA256SUMS-*.txt .
       # A candidate for review. Nothing here publishes a release.

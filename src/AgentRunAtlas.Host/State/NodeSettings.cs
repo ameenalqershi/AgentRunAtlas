@@ -11,7 +11,7 @@ public static class NodeSettings
     {
         null => null,
         { Schema: 1, Hub.Scheme: "https" } value => value,
-        _ => throw new AtlasException("node-settings-invalid", "node.json is not supported by this version. Use `atlas node leave` and join again.")
+        _ => throw new AtlasException("node-settings-invalid", "node.json is not supported by this version. Use `agentrunatlas node leave` and join again.")
     };
 
     /// <summary>Changes the file under a lock, because a command can change what is shared while the

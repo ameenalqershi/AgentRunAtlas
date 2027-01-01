@@ -1,6 +1,6 @@
 // Smallest complete provider: an "agent" that reports one session to Atlas.
 //
-//   atlas projects add . --logs none
+//   agentrunatlas projects add . --logs none
 //   node integrations/sdk/minimal-agent.mjs
 //
 // The contract is in docs/integrations/generic-events.md. An event has no field for prompts,
@@ -9,10 +9,10 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 const session = `example-${randomUUID()}`;
-const atlas = spawn(process.env.ATLAS_COMMAND ?? "atlas", ["emit", "--stream", ...process.argv.slice(2)], { stdio: ["pipe", "inherit", "inherit"] });
+const atlas = spawn(process.env.ATLAS_COMMAND ?? "agentrunatlas", ["emit", "--stream", ...process.argv.slice(2)], { stdio: ["pipe", "inherit", "inherit"] });
 atlas.on("error", () => {
   // Reporting is optional. A real agent continues its work here.
-  console.error("atlas is not installed");
+  console.error("agentrunatlas is not installed");
 });
 let count = 0;
 const report = (kind, fields = {}) =>

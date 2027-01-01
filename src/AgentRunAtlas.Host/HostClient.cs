@@ -22,7 +22,7 @@ public sealed class HostClient : IDisposable
     }
 
     public static HostClient? TryConnect(AtlasState state) => state.RunningHost() is { } host ? new(state, host) : null;
-    public static HostClient Connect(AtlasState state) => TryConnect(state) ?? throw new AtlasException("not-running", "No host is running. Start one with `atlas watch PATH` or `atlas up`.");
+    public static HostClient Connect(AtlasState state) => TryConnect(state) ?? throw new AtlasException("not-running", "No host is running. Start one with `agentrunatlas watch PATH` or `agentrunatlas up`.");
 
     /// <summary>A link that signs one browser in, once, within two minutes.</summary>
     public async Task<string> CreateLaunchLinkAsync(CancellationToken cancellationToken) => (await PostAsync("/control/launch", null, cancellationToken))?.GetProperty("url").GetString()

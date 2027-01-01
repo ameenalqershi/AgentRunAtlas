@@ -2,7 +2,7 @@
 # Checks an unpacked release on the platform it was built for: first start, page, project, stop and
 # a second start with the same state.   eng/smoke.sh PATH_TO_ATLAS
 set -euo pipefail
-atlas=${1:?Name the atlas program}
+atlas=${1:?Name the agentrunatlas program}
 work=$(mktemp -d)
 export ATLAS_HOME="$work/state" CLAUDE_CONFIG_DIR="$work/claude" CODEX_HOME="$work/codex"
 trap '"$atlas" stop >/dev/null 2>&1 || true; sleep 1; rm -rf "$work" || true' EXIT

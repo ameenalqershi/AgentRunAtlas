@@ -67,7 +67,7 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
         }
         catch (UsageException ex)
         {
-            await error.WriteLineAsync($"{ex.Message}\nRun `atlas help` for the commands.");
+            await error.WriteLineAsync($"{ex.Message}\nRun `agentrunatlas help` for the commands.");
             return ExitCode.Usage;
         }
         catch (AtlasException ex)
@@ -105,7 +105,7 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
         {
             var here = Directory.GetCurrentDirectory();
             var containing = projects.Where(p => here == p.Root || here.StartsWith(p.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal)).MaxBy(p => p.Root.Length);
-            return containing ?? (projects.Count == 1 ? projects[0] : throw new UsageException("Name a project with --project. `atlas projects` lists them."));
+            return containing ?? (projects.Count == 1 ? projects[0] : throw new UsageException("Name a project with --project. `agentrunatlas projects` lists them."));
         }
         var matches = projects.Where(p => p.Id.ToString("D") == value || string.Equals(p.Name, value, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (matches.Length == 0 && value.Length >= 4)
@@ -115,62 +115,63 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
         return matches.Length switch
         {
             1 => matches[0],
-            0 => throw new AtlasException("project-not-found", "No registered project matches. `atlas projects` lists them."),
+            0 => throw new AtlasException("project-not-found", "No registered project matches. `agentrunatlas projects` lists them."),
             _ => throw new AtlasException("project-ambiguous", "More than one project matches. Use its identifier.")
         };
     }
 
     private const string Help = """
         AgentRunAtlas: local, read-only monitoring of coding agent sessions.
+        Usage: agentrunatlas COMMAND [options]
 
         Monitor
-          atlas watch [path]        Approve a project and monitor it until Ctrl+C.
+          watch [path]              Approve a project and monitor it until Ctrl+C.
               --logs claude,codex     Approve agent logs to read (or `none`).
               --name NAME  --port N  --no-open  --yes
               --public-origin URL     Also accept this HTTPS name from a tunnel on this computer.
-          atlas up [--detach]       Monitor every approved project.
-          atlas open [--print]      Open the dashboard, or print a sign-in link.
-          atlas status [--json]     Show the running host and its projects.
-          atlas doctor [--json]     Check storage, sources and tools.
-          atlas stop                Stop the running host.
+          up [--detach]             Monitor every approved project.
+          open [--print]            Open the dashboard, or print a sign-in link.
+          status [--json]           Show the running host and its projects.
+          doctor [--json]           Check storage, sources and tools.
+          stop                      Stop the running host.
 
         Projects
-          atlas init [path]         Preview a starter PLAN.md; --apply writes it.
-          atlas projects            List; also `add PATH`, `remove NAME [--purge]`, `logs NAME --logs LIST`.
-          atlas config export|import FILE
-          atlas autostart enable|disable|status [--apply]
+          init [path]               Preview a starter PLAN.md; --apply writes it.
+          projects                  List; also `add PATH`, `remove NAME [--purge]`, `logs NAME --logs LIST`.
+          config export|import FILE
+          autostart enable|disable|status [--apply]
 
         Integrations
-          atlas hooks install|uninstall claude [path]   Preview; --apply writes.
-          atlas emit --project NAME [FILE] [--stream]   Send one event, or one per line.
-          atlas token --project NAME         Create a short ingestion token.
-          atlas mcp [--project NAME]... [--hub]   Read-only MCP server on standard input and output.
-          atlas panel [--project NAME] [--json] [--follow [--interval N] [--herdr]]
+          hooks install|uninstall claude [path]         Preview; --apply writes.
+          emit --project NAME [FILE] [--stream]         Send one event, or one per line.
+          token --project NAME               Create a short ingestion token.
+          mcp [--project NAME]... [--hub]         Read-only MCP server on standard input and output.
+          panel [--project NAME] [--json] [--follow [--interval N] [--herdr]]
 
         Several computers
-          atlas hub up [--listen IP:PORT --address HOST:PORT --allow-remote]
-          atlas hub enroll|nodes|approve NODE|revoke NODE|forget PROJECT|open|status|stop
-          atlas node join TICKET    Then share, unshare, status, rotate or leave.
+          hub up [--listen IP:PORT --address HOST:PORT --allow-remote]
+          hub enroll|nodes|approve NODE|revoke NODE|forget PROJECT|open|status|stop
+          node join TICKET          Then share, unshare, status, rotate or leave.
 
         Analysis and evidence
-          atlas insights changes|conflicts|timing [--project NAME] [--against BRANCH] [--json]
-          atlas evidence list|verify [--commit SHA] [--task ID] [--json]
-          atlas evidence add --subject TEXT [--kind check|review|claim | --file PATH] [--state STATE]
-          atlas evidence sync --repo OWNER/NAME     Read checks and reviews from GitHub.
-          atlas evidence gate [--commit SHA] [--task ID]
-          atlas evidence policy [--check NAME]... [--artifact NAME]... [--no-review] [--reset]
+          insights changes|conflicts|timing [--project NAME] [--against BRANCH] [--json]
+          evidence list|verify [--commit SHA] [--task ID] [--json]
+          evidence add --subject TEXT [--kind check|review|claim | --file PATH] [--state STATE]
+          evidence sync --repo OWNER/NAME           Read checks and reviews from GitHub.
+          evidence gate [--commit SHA] [--task ID]
+          evidence policy [--check NAME]... [--artifact NAME]... [--no-review] [--reset]
 
         Coordination
-          atlas tasks list|audit
-          atlas tasks add ID --title TEXT --scope PATTERN...
-          atlas tasks update|cancel ID --revision N
-          atlas tasks claim ID --agent NAME [--minutes N]   Prints a lease token.
-          atlas tasks renew|release|check-scope ID --lease TOKEN [PATH...]
-          atlas tasks handoff ID --lease TOKEN --next TEXT [--receipt N]... [--blocker TEXT]...
-          atlas tasks accept HANDOFF --agent NAME
-          atlas actions list|allow KIND|disallow KIND
-          atlas actions propose KIND --task ID --lease TOKEN --reason TEXT [--target T] [--set NAME=VALUE]
-          atlas actions approve|deny|cancel|run PROPOSAL    Only a person can approve.
+          tasks list|audit
+          tasks add ID --title TEXT --scope PATTERN...
+          tasks update|cancel ID --revision N
+          tasks claim ID --agent NAME [--minutes N]         Prints a lease token.
+          tasks renew|release|check-scope ID --lease TOKEN [PATH...]
+          tasks handoff ID --lease TOKEN --next TEXT [--receipt N]... [--blocker TEXT]...
+          tasks accept HANDOFF --agent NAME
+          actions list|allow KIND|disallow KIND
+          actions propose KIND --task ID --lease TOKEN --reason TEXT [--target T] [--set NAME=VALUE]
+          actions approve|deny|cancel|run PROPOSAL          Only a person can approve.
 
         Exit codes: 0 success, 1 failure, 2 usage, 3 no running host, 4 rejected.
         State is kept in ATLAS_HOME or the per-user state directory, never in a project.

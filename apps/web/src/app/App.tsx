@@ -51,9 +51,9 @@ function SignIn({ client, error }: { client: Client; error: string | undefined }
     <main className="signin">
       <img src="/icon.svg" alt="" width="48" height="48" />
       <h1>AgentRunAtlas</h1>
-      <p>Run <code>atlas open</code> in a terminal on the computer that hosts Atlas. It opens this page signed in.</p>
+      <p>Run <code>agentrunatlas open</code> in a terminal on the computer that hosts Atlas. It opens this page signed in.</p>
       <form onSubmit={(event) => void submit(event)}>
-        <label htmlFor="code">Or paste the link from <code>atlas open --print</code></label>
+        <label htmlFor="code">Or paste the link from <code>agentrunatlas open --print</code></label>
         <div className="row"><input id="code" name="code" autoComplete="off" spellCheck={false} required /><button type="submit" className="primary">Sign in</button></div>
       </form>
       {message && <p className="notice critical" role="alert"><span aria-hidden="true">✕</span> {message}</p>}

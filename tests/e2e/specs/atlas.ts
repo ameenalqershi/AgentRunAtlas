@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-const CLI = process.env.ATLAS_CLI ?? resolve(import.meta.dirname, '../../../src/AgentRunAtlas.Cli/bin/Release/net10.0/atlas.dll');
+const CLI = process.env.ATLAS_CLI ?? resolve(import.meta.dirname, '../../../src/AgentRunAtlas.Cli/bin/Release/net10.0/agentrunatlas.dll');
 const run = promisify(execFile);
 
 /** Runs the built command line program with its own state directory and synthetic agent logs. */
