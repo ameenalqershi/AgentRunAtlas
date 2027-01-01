@@ -31,6 +31,9 @@ export interface Activity {
   historical: boolean; tool?: string; callId?: string; files: string[];
 }
 export interface ActivityPage { floor: number; highWatermark: number; next: number; reset: boolean; items: Activity[] }
+export interface TimelineSpan { kind: string; tool?: string; status: string; startedAt: string; endedAt?: string }
+export interface TimelineLane { sessionId: string; label: string; status: string; spans: TimelineSpan[]; incomplete: boolean }
+export interface Timeline { from: string; to: string; lanes: TimelineLane[]; omittedSessions: number }
 export interface PlanTask { id: string; title: string; status: string; tech?: string; by?: string; origin: string }
 export interface Trail { at: string; evidence: string; sessionId?: string; touches: number }
 export interface Component {

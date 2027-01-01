@@ -81,6 +81,7 @@ public sealed class LocalRuntime(AtlasState state, RuntimeOptions options, strin
     public ProjectSnapshotDto? Snapshot(string project) => Find(project)?.Snapshot();
     public SessionDetailDto? Session(string project, string session) => Find(project)?.Session(session);
     public ActivityPageDto? Activity(string project, long after, int limit, string? session) => Find(project)?.Activity(after, limit, session);
+    public TimelineDto? Timeline(string project, TimeSpan range) => Find(project)?.Timeline(range);
     public ComponentMapDto? Map(string project) => Find(project)?.Map();
     public FilePageDto? Files(string project, string prefix, int offset, int limit) => Find(project)?.Files(prefix, offset, limit);
     public FileChangesDto? Changes(string project, int limit) => Find(project)?.Changes(limit);

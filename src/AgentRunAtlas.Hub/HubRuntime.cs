@@ -203,8 +203,10 @@ public sealed class HubRuntime : IDashboardSource, IDisposable
         if (Find(project) is not { } found)
             return null;
         SessionKey? key = null;
-        return session is not null && (key = found.Find(session)) is null ? null : DashboardMapper.Activity(found.Store.ReadActivity(after, limit, key), after, _ => null);
+        return session is not null && (key = found.Find(session)) is null ? null : DashboardMapper.Activity(found.Store.ReadActivity(after, limit, key), after, _ => null, (owner, id) => DashboardMapper.Call(found.State(owner), id));
     }
+    public TimelineDto? Timeline(string project, TimeSpan range) => Find(project) is { } found
+        ? DashboardMapper.Timeline(found.Capture().Sessions, options.Clock.GetUtcNow(), range, options.StaleAfter) : null;
     public ComponentMapDto? Map(string project) => null;
     public FilePageDto? Files(string project, string prefix, int offset, int limit) => null;
     public FileChangesDto? Changes(string project, int limit) => null;

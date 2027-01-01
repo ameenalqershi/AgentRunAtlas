@@ -30,6 +30,24 @@ public sealed class CatalogTests : IDisposable
     private ClaudeSourceCatalog Catalog(int budget = 100) => new(root, ["approved"], device, project, key, budget);
 
     [Fact]
+    public void A_directory_belongs_to_a_project_only_when_a_session_states_a_working_directory_inside_it()
+    {
+        var work = Path.Combine(root, "app");
+        void Session(string cwd, string before = "") => File.WriteAllText(Path.Combine(root, "other", Guid.NewGuid().ToString("D") + ".jsonl"),
+            before + JsonSerializer.Serialize(new { type = "user", message = new { cwd = work }, cwd }) + "\n");
+        bool Inside() => ClaudeSourceCatalog.StartedInside(root, "other", work);
+        Assert.False(Inside());
+        Session(Path.Combine(root, "app-two"));
+        Session(Path.Combine(work, "..", "app-two"));
+        Assert.False(Inside());
+        // The incomplete first row states nothing, so the next one decides.
+        Session(Path.Combine(work, "two"), "{\"type\":\n{\"type\":\"summary\"}\n");
+        Assert.True(Inside());
+        Assert.False(ClaudeSourceCatalog.StartedInside(root, "../other", work));
+        Assert.ThrowsAny<IOException>(() => ClaudeSourceCatalog.StartedInside(root, "missing", work));
+    }
+
+    [Fact]
     public void OnlyExplicitProjectIsDiscoveredAndOpenedWithStableScope()
     {
         var provider = Guid.NewGuid();

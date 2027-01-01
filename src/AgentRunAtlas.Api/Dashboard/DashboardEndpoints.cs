@@ -90,6 +90,8 @@ public static class DashboardEndpoints
         project.MapGet("/sessions/{session}", (HttpContext c, string project, string session) => Read(c, project, () => source.Session(project, session)));
         project.MapGet("/activity", (HttpContext c, string project, long? after, int? limit, string? session) =>
             after < 0 || limit is < 1 or > 500 ? InvalidRange() : Read(c, project, () => source.Activity(project, after ?? 0, limit ?? 100, session)));
+        project.MapGet("/timeline", (HttpContext c, string project, int? minutes) =>
+            minutes is < 5 or > 1440 ? InvalidRange() : Read(c, project, () => source.Timeline(project, TimeSpan.FromMinutes(minutes ?? 60))));
         project.MapGet("/map", (HttpContext c, string project) => Read(c, project, () => source.Map(project)));
         project.MapGet("/files", (HttpContext c, string project, string? prefix, int? offset, int? limit) =>
             offset < 0 || limit is < 1 or > 500 || prefix?.Length > 4096 ? InvalidRange() : Read(c, project, () => source.Files(project, prefix ?? "", offset ?? 0, limit ?? 200)));

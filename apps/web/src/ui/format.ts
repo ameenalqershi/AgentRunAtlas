@@ -30,6 +30,8 @@ export function bytes(value: number): string {
   return `${scaled.toFixed(scaled < 10 ? 1 : 0)} ${['B', 'KB', 'MB', 'GB', 'TB'][power]}`;
 }
 export const count = (value: number, one: string, many = `${one}s`) => `${value.toLocaleString('en')} ${value === 1 ? one : many}`;
+const PROVIDERS: Record<string, string> = { claudeCode: 'Claude Code', claude: 'Claude Code', codexCli: 'Codex CLI', codex: 'Codex CLI', pi: 'pi' };
+export const provider = (value: string) => PROVIDERS[value] ?? words(value);
 /** "notApproved" becomes "Not approved". */
 export function words(value: string): string {
   const text = value.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();

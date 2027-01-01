@@ -18,7 +18,7 @@ dotnet src/AgentRunAtlas.Cli/bin/Release/net10.0/agentrunatlas.dll watch ~/work/
 
 ## What it does
 
-- **Live sessions** of several agents and projects, with attention requests and honest *unknown* states.
+- **Live sessions** of several agents and projects, with a timeline of their turns and tool calls, attention requests and honest *unknown* states.
 - **A map** of the components in your `PLAN.md`, with who touched what. **A file explorer** and **repository** view.
 - **Insights:** possible conflicts between sessions and branches, changed C# symbols, files that may be affected, and timing.
 - **Evidence** for an exact commit from GitHub checks, reviews and artifacts, and a gate that explains its answer.

@@ -56,6 +56,14 @@ public sealed class LocalSliceTests : IDisposable
             var page = (await client.GetFromJsonAsync<ActivityPageDto>(Api(projects[0], $"activity?after={first.Sequence}")))!;
             Assert.False(page.Reset);
             Assert.Equal(["toolCompleted", "turnStopped"], page.Items.Select(i => i.Signal));
+            // The log names the tool only when the call starts.
+            Assert.Equal("Edit", page.Items[0].Tool);
+            var timeline = (await client.GetFromJsonAsync<TimelineDto>(Api(projects[0], "timeline?minutes=15")))!;
+            var lane = Assert.Single(timeline.Lanes);
+            Assert.Equal(first.Sessions[0].Id, lane.SessionId);
+            var call = Assert.Single(lane.Spans, s => s.Kind == "tool");
+            Assert.Equal(("Edit", "completed", true), (call.Tool, call.Status, call.EndedAt >= call.StartedAt));
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(Api(projects[0], "timeline?minutes=1441"))).StatusCode);
 
             var map = (await client.GetFromJsonAsync<ComponentMapDto>(Api(projects[0], "map")))!;
             var area = Assert.Single(map.Components, c => c.Id == "area:src");
@@ -94,6 +102,27 @@ public sealed class LocalSliceTests : IDisposable
                 Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
         }
     }
+
+    [Fact]
+    public async Task Sessions_started_below_a_project_belong_to_it_and_those_of_a_similar_neighbour_do_not()
+    {
+        var (app, neighbour) = (work.Project("app"), work.Project("app-web"));
+        // Both directories get names that start with the name of `app`.
+        work.Claude(Path.Combine(app, "src"), Guid.NewGuid(), "user", "x");
+        work.Claude(neighbour, Guid.NewGuid(), "user", "x");
+        var state = work.Approve(app);
+        await using var host = await AtlasHost.StartAsync(state, work.Options, 0);
+        using var client = Workspace.Client(host, state);
+        var project = Assert.Single(state.Registry.Read());
+        await Snapshot(client, project, s => s.Sessions.Count == 1);
+        // A session can start below the project at any time.
+        work.Claude(Path.Combine(app, "src", "late"), Guid.NewGuid(), "user", "x");
+        await Snapshot(client, project, s => s.Sessions.Count == 2);
+        await Task.Delay(400);
+        var source = (await Snapshot(client, project, _ => true)).Project.Sources.Single(s => s.Source == "claude");
+        Assert.Equal(("watching", 2), (source.State, source.Sessions));
+    }
+
     private static string Tree(string root) => string.Join('\n', Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(p => p + "|" + (File.Exists(p) ? File.ReadAllText(p) + File.GetLastWriteTimeUtc(p).Ticks : "")));
 
     [Fact]

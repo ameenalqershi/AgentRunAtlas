@@ -16,6 +16,7 @@ public interface IDashboardSource
     ProjectSnapshotDto? Snapshot(string project);
     SessionDetailDto? Session(string project, string session);
     ActivityPageDto? Activity(string project, long after, int limit, string? session);
+    TimelineDto? Timeline(string project, TimeSpan range);
     ComponentMapDto? Map(string project);
     FilePageDto? Files(string project, string prefix, int offset, int limit);
     FileChangesDto? Changes(string project, int limit);

@@ -391,7 +391,21 @@ public sealed partial class ClaudeAdapter : IDisposable
         Scoped(key, $"{session.DeviceId}|{session.ProjectId}|claude|{session.SessionId}|{domain}|{value}");
     private static AtlasId Scoped(byte[] key, string value) =>
         new(new Guid(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value)).AsSpan(0, 16)));
-    private bool InScope(string? cwd)
+    /// <summary>The working directory that one log row states, or null when it states none.</summary>
+    internal static string? WorkingDirectory(ReadOnlySpan<byte> row)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(row, new JsonReaderOptions { MaxDepth = 24 });
+            while (reader.Read())
+                if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("cwd"u8))
+                    return reader.Read() && reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { }
+        return null;
+    }
+    private bool InScope(string? cwd) => InScope(root, cwd);
+    internal static bool InScope(string root, string? cwd)
     {
         if (cwd is null || cwd.Length > 4096 || !Path.IsPathFullyQualified(cwd))
             return false;

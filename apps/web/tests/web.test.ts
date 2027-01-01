@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '../src/api/client';
-import type { Component, FileEntry, HostStatus } from '../src/api/types';
+import type { Activity, Component, FileEntry, HostStatus, TimelineSpan } from '../src/api/types';
+import { entries } from '../src/features/dashboard/activity';
+import { at, bars, WIDTH } from '../src/features/dashboard/timeline';
 import { AlertRules } from '../src/app/alertRules';
 import { parseRoute, projectPath } from '../src/app/router';
 import { constellation } from '../src/features/files/constellation';
@@ -10,6 +12,36 @@ import { ago, bytes, duration, words } from '../src/ui/format';
 
 const component = (id: string, needs: string[] = [], links: string[] = []): Component => ({
   id, title: id, provenance: 'declared', tasks: [], needs, links, files: 0, reportedTouches: 0, observedTouches: 0, trail: [],
+});
+
+describe('activity list', () => {
+  const event = (sequence: number, signal: string, callId?: string, more: Partial<Activity> = {}): Activity => ({
+    sequence, signal, sessionId: 's', provider: 'claudeCode', observedAt: '2026-01-01T00:00:00Z', historical: false, files: [], ...(callId ? { callId } : {}), ...more,
+  });
+  it('joins the start and the end of a call and keeps other events apart', () => {
+    const list = entries([
+      event(1, 'turnStarted'), event(2, 'toolStarted', 'a', { tool: 'Edit', files: ['x.ts'], sourceAt: '2026-01-01T00:00:01Z' }),
+      event(3, 'toolStarted', 'b', { tool: 'Bash' }), event(4, 'toolFailed', 'a', { sourceAt: '2026-01-01T00:00:03Z' }), event(5, 'toolCompleted', 'a', { sessionId: 'other' }),
+    ]);
+    expect(list.map((e) => [e.item.sequence, e.tool])).toEqual([[5, undefined], [4, 'Edit'], [3, 'Bash'], [1, undefined]]);
+    expect(list[1]).toMatchObject({ files: ['x.ts'], startedAt: '2026-01-01T00:00:01Z' });
+  });
+});
+
+describe('timeline', () => {
+  const second = (n: number) => new Date(n * 1000).toISOString();
+  const work = (kind: string, from: number, to?: number, status = 'completed'): TimelineSpan => ({ kind, status, startedAt: second(from), ...(to === undefined ? {} : { endedAt: second(to) }) });
+  it('clips to the range, extends only running work and never invents an end', () => {
+    const list = bars([work('tool', -50, 50), work('tool', 90, undefined, 'running'), work('tool', 20, undefined, 'unknown'), work('tool', -9, -5), work('tool', 100, 100)], 0, 100_000);
+    expect(list.map((b) => [Math.round(b.x), b.width > 3 ? Math.round(b.width) : 'mark', b.open])).toEqual([[0, 500, false], [900, 100, true], [200, 'mark', false], [998, 'mark', false]]);
+    expect(list.every((b) => b.x + b.width <= WIDTH)).toBe(true);
+  });
+  it('finds the call before the turn that contains it', () => {
+    const list = bars([work('turn', 0, 100), work('tool', 40, 41)], 0, 100_000);
+    expect(at(list, 405)?.span.kind).toBe('tool');
+    expect(at(list, 700)?.span.kind).toBe('turn');
+    expect(at([], 1)).toBeUndefined();
+  });
 });
 
 describe('component layout', () => {

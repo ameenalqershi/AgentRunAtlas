@@ -41,6 +41,13 @@ public sealed record ActivityDto(long Sequence, string SessionId, string Provide
 /// <param name="Reset">The requested position was compacted away. Load a snapshot and continue from it.</param>
 public sealed record ActivityPageDto(long Floor, long HighWatermark, long Next, bool Reset, IReadOnlyList<ActivityDto> Items);
 
+/// <param name="Kind">turn, tool or subagent.</param>
+/// <param name="EndedAt">Absent while the work runs and when no source stated its end.</param>
+public sealed record TimelineSpanDto(string Kind, string? Tool, string Status, DateTimeOffset StartedAt, DateTimeOffset? EndedAt);
+/// <param name="Incomplete">Older work of this session inside the range is not listed.</param>
+public sealed record TimelineLaneDto(string SessionId, string Label, string Status, IReadOnlyList<TimelineSpanDto> Spans, bool Incomplete);
+public sealed record TimelineDto(DateTimeOffset From, DateTimeOffset To, IReadOnlyList<TimelineLaneDto> Lanes, int OmittedSessions);
+
 public sealed record PlanTaskDto(string Id, string Title, string Status, string? Tech, string? By, string Origin);
 public sealed record TrailDto(DateTimeOffset At, string Evidence, string? SessionId, int Touches);
 public sealed record ComponentDto(string Id, string Title, string Provenance, string? Status, string? Tech, string? By, string? Kind, string? Url,

@@ -25,7 +25,7 @@ test('a hub shows two computers, their sessions and a lost connection', async ({
 
     await page.getByLabel('Project').selectOption({ label: 'laptop-app (laptop)' });
     await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('link')).toHaveText(['Sessions', 'Insights']);
-    await expect(page.getByText('Claude Code').first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-session]').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('body')).not.toContainText('main.cs');
 
     // Only the missing contact changes the state. The last data stays visible.

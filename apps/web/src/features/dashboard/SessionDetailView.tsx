@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { SessionDetail, Work } from '../../api/types';
 import { useApi, useResource } from '../../api/useResource';
 import { Dialog, Empty, Loaded, Panel, Provenance, Status, Time } from '../../ui/components';
-import { count, duration, words } from '../../ui/format';
+import { count, duration, provider, words } from '../../ui/format';
 
 const DONE = ['completed', 'failed', 'interrupted', 'ended'];
 
@@ -15,7 +15,7 @@ export function SessionDetailView({ project, id, onClose }: { project: string; i
           <>
             <p className="row wrap"><Status value={session.status} />{session.needsAttention && <Status value="waiting" label="Needs attention" />}<Provenance value={session.evidence} /></p>
             <dl className="facts">
-              <div><dt>Provider</dt><dd>{words(session.provider)}</dd></div>
+              <div><dt>Provider</dt><dd>{provider(session.provider)}</dd></div>
               <div><dt>Last report</dt><dd><Time value={session.lastActivityAt} /></dd></div>
               <div><dt>Failed tools</dt><dd>{session.failedTools}</dd></div>
               {session.tasks && <div><dt>Reported tasks</dt><dd>{session.tasks.completed} done, {session.tasks.inProgress} in progress, {session.tasks.pending} pending</dd></div>}

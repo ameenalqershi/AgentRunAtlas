@@ -27,7 +27,12 @@ test('a real log reaches the page live, with no private text', async ({ atlas, p
   // A stopped turn is idle. It is not shown as ended or completed.
   await expect(card.getByText('Idle', { exact: true })).toBeVisible();
   await expect(card).toContainText('1 failed tool');
-  await expect(page.getByRole('region', { name: 'Latest activity' })).toContainText('Tool failed');
+  await expect(page.getByRole('region', { name: 'Latest activity' })).toContainText(/Edit failed in/);
+  const lane = page.getByRole('region', { name: 'Timeline' }).getByRole('img');
+  await expect(lane).toHaveAccessibleName(/1 tool call, 1 failed/);
+  const box = (await lane.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
+  await expect(page.getByRole('region', { name: 'Timeline' })).toContainText('Edit');
 
   await card.getByRole('link').click();
   const detail = page.getByRole('region', { name: /^Claude Code/ });

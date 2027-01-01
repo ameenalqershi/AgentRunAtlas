@@ -33,6 +33,7 @@ internal sealed partial class SourceWatcher(ProviderLog log, ProjectRegistration
     private ClaudeSourceCatalog? claude;
     private CodexSourceCatalog? codex;
     private string claudeDirectories = "";
+    private readonly Dictionary<string, (bool Inside, DateTime Written)> below = new(StringComparer.Ordinal);
     private DateTimeOffset nextDiscovery;
     private bool complete = true;
     private string? detail;
@@ -152,6 +153,7 @@ internal sealed partial class SourceWatcher(ProviderLog log, ProjectRegistration
             {
                 if (!OpenClaude())
                 {
+                    detail = Directory.Exists(options.ResolveClaudeRoot()) ? "No Claude Code session was started in this project yet." : "Claude Code has no logs on this computer.";
                     sources.Clear();
                     return;
                 }
@@ -166,6 +168,7 @@ internal sealed partial class SourceWatcher(ProviderLog log, ProjectRegistration
                 {
                     codex?.Dispose();
                     codex = null;
+                    detail = "Codex CLI has no logs on this computer.";
                     sources.Clear();
                     return;
                 }
@@ -194,11 +197,11 @@ internal sealed partial class SourceWatcher(ProviderLog log, ProjectRegistration
     private bool OpenClaude()
     {
         var root = options.ResolveClaudeRoot();
-        // Claude Code names a directory after the working directory. Its own worktrees live below
-        // the project, so their directories belong to this project as well.
+        // Claude Code names a directory after the directory where the session started. Sessions that
+        // started below the project belong to it as well.
         var name = ClaudeDirectoryName(project.Root);
         var directories = !Directory.Exists(root) ? [] : Directory.EnumerateDirectories(root).Select(Path.GetFileName)
-            .Where(d => d == name || d!.StartsWith(name + "--claude-worktrees-", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Take(128).ToArray();
+            .Where(d => d == name || d!.StartsWith(name + "-", StringComparison.Ordinal) && Below(root, d)).Order(StringComparer.Ordinal).Take(128).ToArray();
         var fingerprint = string.Join('\n', directories);
         if (directories.Length == 0)
         {
@@ -214,6 +217,25 @@ internal sealed partial class SourceWatcher(ProviderLog log, ProjectRegistration
             claudeDirectories = fingerprint;
         }
         return true;
+    }
+
+    private bool Below(string root, string directory)
+    {
+        // Its own worktrees have an unambiguous name.
+        if (directory.StartsWith(ClaudeDirectoryName(project.Root) + "--claude-worktrees-", StringComparison.Ordinal))
+            return true;
+        try
+        {
+            var written = Directory.GetLastWriteTimeUtc(Path.Combine(root, directory));
+            if (below.TryGetValue(directory, out var known) && (known.Inside || known.Written == written))
+                return known.Inside;
+            var inside = ClaudeSourceCatalog.StartedInside(ProjectRegistry.Canonicalize(root), directory, project.Root);
+            // A new session can still lack its first row, so an empty answer is asked again when it may have changed.
+            if (inside || options.Clock.GetUtcNow() - written > TimeSpan.FromMinutes(1))
+                below[directory] = (inside, written);
+            return inside;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AtlasException) { return false; }
     }
 
     internal static string ClaudeDirectoryName(string root) => NonAlphanumeric().Replace(root, "-");

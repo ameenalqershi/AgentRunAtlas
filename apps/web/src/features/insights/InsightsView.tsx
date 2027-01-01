@@ -64,7 +64,7 @@ function Changes({ project }: { project: string }) {
       <Loaded resource={analysis} what="changes">{(data) => data.state !== 'ready' ? <Empty title="No comparison">{say(data.state)}</Empty> : (
         <>
           <p className="muted">{count(data.files.length, 'file')} changed since {data.against} (<span className="mono">{data.base?.slice(0, 10)}</span> to <span className="mono">{data.head?.slice(0, 10)}</span>). Uncommitted changes are not included.</p>
-          <ul className="files">{data.files.map((f) => <FileItem key={f.path} file={f} />)}</ul>
+          <ChangedFiles files={data.files} />
           {data.filesTruncated && <p className="foot">The comparison is too large. Some files or symbols are not listed.</p>}
           <h3>May be affected <Provenance value="inferred" /></h3>
           {data.impact.length === 0 ? <p className="muted">No other C# file mentions a changed name.</p> : (
@@ -80,10 +80,32 @@ function Changes({ project }: { project: string }) {
   );
 }
 
+const OPEN_BELOW = 30;
+/** Grouped by component, with the groups that changed symbols first. */
+function ChangedFiles({ files }: { files: FileAnalysis[] }) {
+  const groups = new Map<string, FileAnalysis[]>();
+  for (const file of files) {
+    const name = file.componentId?.replace(/^area:/, '') ?? 'No component';
+    groups.set(name, [...(groups.get(name) ?? []), file]);
+  }
+  const symbols = (group: FileAnalysis[]) => group.reduce((sum, f) => sum + f.symbols.length, 0);
+  const sorted = [...groups].sort(([a, x], [b, y]) => symbols(y) - symbols(x) || y.length - x.length || a.localeCompare(b));
+  return (
+    <>
+      <ul className="files">{sorted.map(([name, group]) => (
+        <li key={name}><details open={files.length <= OPEN_BELOW}><summary><strong>{name}</strong> <span className="muted">{count(group.length, 'file')}{symbols(group) > 0 && `, ${count(symbols(group), 'symbol')}`}</span></summary>
+          <ul className="files nested">{group.map((f) => <FileItem key={f.path} file={f} />)}</ul>
+        </details></li>
+      ))}</ul>
+      {files.some((f) => f.analysis === 'notSupported') && <p className="foot">Symbols are compared in C# files only.</p>}
+    </>
+  );
+}
+
 const MARK: Record<string, string> = { added: '+', removed: '−', modified: '~', moved: '→' };
 function FileItem({ file }: { file: FileAnalysis }) {
-  const title = <><span className="mono breaks">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</span> <span className="tag">{words(file.kind)}</span>{file.componentId && <span className="tag">{file.componentId.replace(/^area:/, '')}</span>}</>;
-  if (file.symbols.length === 0) return <li>{title}{file.analysis !== 'symbols' && <span className="muted"> {say(file.analysis)}</span>}</li>;
+  const title = <><span className="mono breaks">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</span> <span className="tag">{words(file.kind)}</span></>;
+  if (file.symbols.length === 0) return <li>{title}{file.analysis !== 'symbols' && file.analysis !== 'notSupported' && <span className="muted"> {say(file.analysis)}</span>}</li>;
   return (
     <li><details><summary>{title} <span className="muted">{count(file.symbols.length, 'symbol')}</span></summary>
       <ul className="symbols">{file.symbols.map((s) => {

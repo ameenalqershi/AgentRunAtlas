@@ -58,6 +58,40 @@ public sealed class ClaudeSourceCatalog : IDisposable
         finally { CryptographicOperations.ZeroMemory(catalogKey); }
     }
 
+    /// <summary>Whether a session of this provider directory ran inside the project. Claude Code replaces
+    /// every separator in a directory name, so the name of `app-two` beside a project is the same as that of
+    /// `app/two` in it. Only the working directory that a session states can tell them apart. Reads a bounded
+    /// start of the newest sessions and keeps nothing.</summary>
+    public static bool StartedInside(string authorizedProjectsRoot, string directory, string projectRoot)
+    {
+        const int files = 8, prefix = 256 * 1024;
+        if (!SafeName(directory) || !Path.IsPathFullyQualified(projectRoot))
+            return false;
+        var path = Path.Combine(Path.GetFullPath(authorizedProjectsRoot), directory);
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            return false;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
+        using var pinned = new PinnedSourceRoot(Path.GetFullPath(authorizedProjectsRoot));
+        foreach (var file in new DirectoryInfo(path).EnumerateFiles("*.jsonl").Take(4096).OrderByDescending(f => f.LastWriteTimeUtc).Take(files))
+        {
+            try
+            {
+                using var stream = pinned.OpenReadWithIdentity(directory + "/" + file.Name).Stream;
+                var buffer = new byte[(int)Math.Min(prefix, stream.Length)];
+                var text = buffer.AsSpan(0, stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
+                for (int end; (end = text.IndexOf((byte)'\n')) >= 0; text = text[(end + 1)..])
+                    if (ClaudeAdapter.WorkingDirectory(text[..end]) is { } cwd)
+                    {
+                        if (ClaudeAdapter.InScope(root, cwd))
+                            return true;
+                        break;
+                    }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return false;
+    }
+
     public ClaudeDiscovery Discover()
     {
         lock (gate)

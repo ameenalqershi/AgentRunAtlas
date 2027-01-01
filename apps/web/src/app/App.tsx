@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import type { Client } from '../api/client';
 import { Live } from '../api/live';
 import type { HostStatus } from '../api/types';
@@ -77,6 +77,12 @@ function Layout() {
     document.title = project ? `${project.name} · AgentRunAtlas` : 'AgentRunAtlas';
   }, [project]);
   const hub = status.data?.role === 'hub';
+  // On a phone the tabs scroll sideways, so the current one can start outside the view.
+  const tabs = useRef<HTMLElement>(null);
+  const tab = route.page === 'project' ? route.tab : route.page;
+  useEffect(() => {
+    tabs.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [tab, hub]);
 
   return (
     <>
@@ -97,7 +103,7 @@ function Layout() {
         <button type="button" className="text" onClick={() => void client.signOut()}>Sign out</button>
       </header>
       {(route.page === 'project' || hub) && (
-        <nav className="tabs" aria-label="Views">
+        <nav ref={tabs} className="tabs" aria-label="Views">
           {route.page === 'project'
             ? TABS.filter((tab) => !hub || HUB_TABS.includes(tab)).map((tab) => <Link key={tab} to={projectPath(route.project, tab)} aria-current={tab === route.tab ? 'page' : undefined}>{TAB_NAMES[tab]}</Link>)
             : <><Link to="/" aria-current={route.page === 'projects' ? 'page' : undefined}>Projects</Link><Link to="/fleet" aria-current={route.page === 'fleet' ? 'page' : undefined}>Fleet</Link></>}
@@ -133,5 +139,5 @@ function ThemeButton() {
     localStorage.setItem('atlas.theme', theme);
   }, [theme]);
   const next = theme === 'system' ? 'dark' : theme === 'dark' ? 'light' : 'system';
-  return <button type="button" className="text hide-small" onClick={() => setTheme(next)} aria-label={`Theme: ${theme}. Change to ${next}.`}>{theme === 'system' ? 'Auto' : theme === 'dark' ? 'Dark' : 'Light'}</button>;
+  return <button type="button" className="text hide-small" onClick={() => setTheme(next)} aria-label={`Theme: ${theme}. Change to ${next}.`}>{theme === 'system' ? 'Auto theme' : theme === 'dark' ? 'Dark theme' : 'Light theme'}</button>;
 }

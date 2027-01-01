@@ -182,7 +182,7 @@ public sealed partial class AtlasCli
                         await output.WriteLineAsync("No task yet. Add one with `agentrunatlas tasks add ID --title TEXT --scope PATTERN`.");
                     else
                         foreach (var t in all.Tasks)
-                            await output.WriteLineAsync($"{t.Id}  {t.State}, revision {t.Revision}{(t.Lease is null ? "" : $", held by {t.Lease.Agent} until {t.Lease.ExpiresAt.ToLocalTime():g}")}\n    {t.Title}\n    scope: {string.Join(' ', t.Scope)}");
+                            await output.WriteLineAsync($"{t.Id}  {t.State}, revision {t.Revision}{(t.Lease is null ? "" : $", held by {t.Lease.Agent} until {t.Lease.ExpiresAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}")}\n    {t.Title}\n    scope: {string.Join(' ', t.Scope)}");
                     return ExitCode.Success;
                 case "audit":
                     var count = arguments.Number("limit", 1, 10_000) ?? 50;
@@ -251,7 +251,7 @@ public sealed partial class AtlasCli
         {
             arguments.Finish();
             await TouchAsync(state, project, cancellationToken);
-            await (json ? WriteJsonAsync(InsightMapper.Task(task)) : output.WriteLineAsync($"{task.Id}: {task.State.ToString().ToLowerInvariant()}, revision {task.Revision}{(task.Lease is null ? "" : $", held by {task.Lease.Agent} until {task.Lease.ExpiresAt.ToLocalTime():g}")}."));
+            await (json ? WriteJsonAsync(InsightMapper.Task(task)) : output.WriteLineAsync($"{task.Id}: {task.State.ToString().ToLowerInvariant()}, revision {task.Revision}{(task.Lease is null ? "" : $", held by {task.Lease.Agent} until {task.Lease.ExpiresAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}")}."));
             return ExitCode.Success;
         }
         async Task<int> GrantedAsync(LeaseGrant grant, bool finished = false)
@@ -259,7 +259,7 @@ public sealed partial class AtlasCli
             if (!finished)
                 arguments.Finish();
             await TouchAsync(state, project, cancellationToken);
-            await (json ? WriteJsonAsync(new { task = InsightMapper.Task(grant.Task), lease = grant.Token }) : output.WriteLineAsync($"{grant.Task.Lease!.Agent} holds {grant.Task.Id} until {grant.Task.Lease.ExpiresAt.ToLocalTime():g}.\n  scope  {string.Join(' ', grant.Task.Scope)}\n  lease  {grant.Token}\nKeep the lease token; it is shown once."));
+            await (json ? WriteJsonAsync(new { task = InsightMapper.Task(grant.Task), lease = grant.Token }) : output.WriteLineAsync($"{grant.Task.Lease!.Agent} holds {grant.Task.Id} until {grant.Task.Lease.ExpiresAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.\n  scope  {string.Join(' ', grant.Task.Scope)}\n  lease  {grant.Token}\nKeep the lease token; it is shown once."));
             return ExitCode.Success;
         }
     }

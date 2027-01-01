@@ -3,9 +3,10 @@ import type { ActivityPage, ProjectSnapshot, Session, SourceHealth, Work } from 
 import { useResource } from '../../api/useResource';
 import { navigate, projectPath } from '../../app/router';
 import { Empty, Link, Loaded, Panel, Status, Time } from '../../ui/components';
-import { count, words } from '../../ui/format';
+import { count, provider, words } from '../../ui/format';
 import { ActivityList } from './ActivityList';
 import { SessionDetailView } from './SessionDetailView';
+import { TimelineView } from './TimelineView';
 
 const FILTERS = ['all', 'active', 'attention', 'idle', 'unknown', 'ended'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -34,6 +35,7 @@ export function SessionsView({ project, selected }: { project: string; selected:
                 </button>
               ))}
             </div>
+            {data.sessions.length > 0 && <TimelineView project={project} />}
             <div className={`split ${selected ? 'selected' : ''}`}>
               <div className="sessions">
                 {data.sessions.length === 0 ? <NoSessions sources={data.project.sources} />
@@ -55,19 +57,21 @@ export function SessionsView({ project, selected }: { project: string; selected:
 function Sources({ sources }: { sources: SourceHealth[] }) {
   return (
     <details className="sources">
-      <summary>{sources.some((s) => ['incomplete', 'capacity', 'rotated', 'error'].includes(s.state)) ? <Status value="incomplete" label="Source problem" /> : <Status value="watching" label="Sources" />}</summary>
-      <ul>{sources.map((s) => <li key={s.source}><strong>{words(s.source)}</strong> <Status value={s.state} /> {s.checkedAt && <span className="muted">checked <Time value={s.checkedAt} /></span>}{s.detail && <p className="muted">{s.detail}</p>}</li>)}</ul>
+      <summary>{sources.some((s) => ['incomplete', 'capacity', 'rotated', 'error'].includes(s.state)) ? <Status value="incomplete" label="Source problem" /> : <Status value={agentLogs(sources).some((s) => s.state === 'watching') ? 'watching' : 'notFound'} label="Sources" />}</summary>
+      <ul>{sources.map((s) => <li key={s.source}><strong>{provider(s.source)}</strong> <Status value={s.state} /> {s.checkedAt && <span className="muted">checked <Time value={s.checkedAt} /></span>}{s.detail && <p className="muted">{s.detail}</p>}</li>)}</ul>
     </details>
   );
 }
 
+const agentLogs = (sources: SourceHealth[]) => sources.filter((s) => s.source === 'claude' || s.source === 'codex');
+
 function NoSessions({ sources }: { sources: SourceHealth[] }) {
-  const logs = sources.filter((s) => s.source === 'claude' || s.source === 'codex');
+  const logs = agentLogs(sources);
   return (
     <Empty title="No session yet">
       {logs.length > 0 && logs.every((s) => s.state === 'notApproved')
         ? <>No agent log is approved for this project. Run <code>agentrunatlas projects logs NAME --logs claude,codex</code>.</>
-        : 'A session appears when an approved agent works in this project.'}
+        : <>A session appears when an approved agent works in this project or below it. {logs.map((s) => s.detail).filter(Boolean).join(' ')}</>}
     </Empty>
   );
 }
@@ -83,7 +87,7 @@ function SessionCard({ project, session, selected }: { project: string; session:
         <span><Status value={session.status} />{session.needsAttention && <Status value="waiting" label="Needs attention" />}</span>
       </div>
       <p className="muted">
-        {session.freshness === 'stale' ? 'Last report' : 'Active'} <Time value={session.lastActivityAt} />
+        Last report <Time value={session.lastActivityAt} />
         {session.parentId && ' · subagent session'}
         {session.subagents > 0 && ` · ${count(session.subagents, 'subagent')} running`}
         {session.failedTools > 0 && ` · ${count(session.failedTools, 'failed tool')}`}

@@ -80,8 +80,14 @@ public sealed partial class ProjectRuntime
         SessionKey? key = null;
         if (session is not null && (key = Find(session)) is null)
             return null;
-        return DashboardMapper.Activity(store.ReadActivity(after, limit, key), after, PathName);
+        return DashboardMapper.Activity(store.ReadActivity(after, limit, key), after, PathName, (owner, id) =>
+        {
+            lock (gate)
+                return DashboardMapper.Call(sessions.GetValueOrDefault(owner), id);
+        });
     }
+
+    public TimelineDto Timeline(TimeSpan range) => DashboardMapper.Timeline(Capture().Sessions, options.Clock.GetUtcNow(), range, options.StaleAfter);
 
     /// <summary>Writes that providers reported. A failed call is not a write.</summary>
     private IEnumerable<(string Path, DateTimeOffset At, string Session)> ReportedWrites(View view) => view.Sessions.SelectMany(s => s.Work

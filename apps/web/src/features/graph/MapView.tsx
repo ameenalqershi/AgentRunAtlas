@@ -31,7 +31,8 @@ function MapContent({ project, map, selected }: { project: string; map: Componen
       if (!next.delete(id)) next.add(id);
       return next;
     });
-    const nodes = layout(map.components, all).filter((p) => shown.has(p.id)).map((p): MapNode => {
+    // Areas without edges form a plain grid. Four columns keep its text readable at the first zoom level.
+    const nodes = layout(map.components, all, all.length === 0 ? 4 : 6).filter((p) => shown.has(p.id)).map((p): MapNode => {
       const component = shown.get(p.id)!;
       return {
         id: p.id, type: 'component', position: { x: p.x, y: p.y }, width: NODE_WIDTH, height: NODE_HEIGHT, selected: p.id === selected,
@@ -75,7 +76,7 @@ function MapContent({ project, map, selected }: { project: string; map: Componen
                     const id = (event.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id;
                     if (id && event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'BUTTON') open(id);
                   }}
-                  fitView fitViewOptions={{ padding: 0.1, maxZoom: 1 }} minZoom={0.1} maxZoom={2} onlyRenderVisibleElements={nodes.length > 200}>
+                  fitView fitViewOptions={{ padding: '24px', maxZoom: 1 }} minZoom={0.1} maxZoom={2} onlyRenderVisibleElements={nodes.length > 200}>
                   <Background gap={24} color="var(--grid)" />
                   <Controls showInteractive={false} />
                 </ReactFlow>

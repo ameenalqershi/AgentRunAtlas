@@ -22,6 +22,7 @@ Paths start with `/projects/PROJECT`, except the first. A project or session tha
 | `/snapshot` | Sessions with their current work, at one sequence |
 | `/sessions/ID` | One session with its work |
 | `/activity?after=N&limit=N&session=ID` | Committed activity in order. `reset: true` means that the position was removed, so read the snapshot again |
+| `/timeline?minutes=N` | When each session worked in the last 5 to 1440 minutes. A span without `endedAt` still runs, or no source stated its end |
 | `/map`, `/files?prefix=&offset=&limit=`, `/changes?limit=`, `/git` | Plan, files, file changes and repository |
 | `/analysis?against=BRANCH`, `/conflicts`, `/metrics?session=ID` | Insights |
 | `/evidence?commit=&task=&before=&limit=`, `/gate?commit=&task=`, `/coordination` | Evidence and tasks |

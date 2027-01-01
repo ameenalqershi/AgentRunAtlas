@@ -9,7 +9,7 @@ namespace AgentRunAtlas.Host.Monitoring;
 /// <summary>Projection state to the public read contract. Used by the local host and by the hub.</summary>
 public static class DashboardMapper
 {
-    public const int MaxCurrent = 16, MaxWork = 300;
+    public const int MaxCurrent = 16, MaxWork = 300, MaxLanes = 12, MaxSpans = 400;
     public static string Name<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 
     public static string Label(SessionKey session) => (session.Provider switch
@@ -50,10 +50,40 @@ public static class DashboardMapper
             names.OfType<string>().ToArray(), names.Count(n => n is null));
     }
 
-    public static ActivityPageDto Activity(MonitorActivityPage page, long after, Func<AtlasId, string?> pathName) => new(page.Floor, page.HighWatermark, page.Next, after < page.Floor,
+    /// <summary>When each session worked. Only reported times are used, so work without a stated end has none.</summary>
+    public static TimelineDto Timeline(IEnumerable<SessionProjectionState> sessions, DateTimeOffset now, TimeSpan range, TimeSpan staleAfter)
+    {
+        var from = now - range;
+        var lanes = new List<(TimelineLaneDto Lane, DateTimeOffset Last)>();
+        foreach (var state in sessions)
+        {
+            var view = SessionProjection.View(state, now, staleAfter);
+            var spans = view.Work.Where(w => w.Report.Kind is not MonitoredWorkKind.Run).Select(w => Span(w)).ToArray();
+            var inside = spans.Where(s => s.StartedAt <= now && (s.EndedAt ?? (s.Status is "running" or "waiting" ? now : s.StartedAt)) >= from)
+                .OrderByDescending(s => s.StartedAt).ToArray();
+            if (inside.Length == 0)
+                continue;
+            bool compacted = view.CompactedWork > 0 && spans.Min(s => s.StartedAt) > from;
+            lanes.Add((new(state.Session.SessionId.ToString(), Label(state.Session), Name(view.Status), [.. inside.Take(MaxSpans).Reverse()], compacted || inside.Length > MaxSpans),
+                inside.Max(s => s.EndedAt ?? s.StartedAt)));
+        }
+        return new(from, now, [.. lanes.OrderByDescending(l => l.Last).ThenBy(l => l.Lane.SessionId, StringComparer.Ordinal).Take(MaxLanes).Select(l => l.Lane)], Math.Max(0, lanes.Count - MaxLanes));
+        static TimelineSpanDto Span(MonitoredWorkView work)
+        {
+            var at = work.Report.SourceAt ?? work.Report.ObservedAt;
+            var start = work.Report.StartedAt ?? at;
+            return new(Name(work.Report.Kind), work.Report.Tool, Name(work.Status), start, work.Report.TerminalSeen && at >= start ? at : null);
+        }
+    }
+
+    /// <param name="call">Finds a known call. A log names the tool only when the call starts, and the reader needs the name when it ends.</param>
+    public static ActivityPageDto Activity(MonitorActivityPage page, long after, Func<AtlasId, string?> pathName, Func<SessionKey, AtlasId, MonitoredWork?>? call = null) => new(page.Floor, page.HighWatermark, page.Next, after < page.Floor,
         page.Entries.Select(e => new ActivityDto(e.Sequence, e.Activity.Session.SessionId.ToString(), Name(e.Activity.Session.Provider), Name(e.Activity.Event.Signal),
-            e.Activity.Event.SourceAt, e.Activity.ObservedAt, e.Activity.Historical, e.Activity.Event.Tool, e.Activity.Event.CallId?.ToString(),
+            e.Activity.Event.SourceAt, e.Activity.ObservedAt, e.Activity.Historical,
+            e.Activity.Event.Tool ?? (call is not null && e.Activity.Event.CallId is { } id ? call(e.Activity.Session, id)?.Tool : null), e.Activity.Event.CallId?.ToString(),
             (e.Activity.Event.Paths ?? []).Select(pathName).OfType<string>().ToArray())).ToArray());
+
+    public static MonitoredWork? Call(SessionProjectionState? state, AtlasId id) => state?.Work.FirstOrDefault(w => w.Kind == MonitoredWorkKind.Tool && w.Id == id);
 
     public static SessionCountsDto Counts(IReadOnlyCollection<SessionDto> sessions) => new(sessions.Count, sessions.Count(s => s.Status == "active"),
         sessions.Count(s => s.Status is "idle" or "discovered"), sessions.Count(s => s.Status == "unknown"), sessions.Count(s => s.Status == "ended"), sessions.Count(s => s.NeedsAttention));

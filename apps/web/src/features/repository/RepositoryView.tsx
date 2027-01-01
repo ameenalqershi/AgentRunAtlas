@@ -15,7 +15,7 @@ export function RepositoryView({ project }: { project: string }) {
     <>
       <div className="heading"><h1>Repository</h1></div>
       <Loaded resource={git} what="repository data">
-        {({ summary, branches, worktrees, historyIncomplete }) => summary.state !== 'ready' ? <Empty title={words(summary.state)}>{PROBLEMS[summary.state] ?? 'Atlas could not read the repository.'}</Empty> : (
+        {({ summary, branches, worktrees, historyIncomplete }) => summary.state !== 'ready' ? <Empty title={summary.state === 'notRepository' ? 'No repository' : words(summary.state)}>{PROBLEMS[summary.state] ?? 'Atlas could not read the repository.'}</Empty> : (
           <>
             <dl className="facts card">
               <div><dt>Branch</dt><dd className="mono">{summary.branch ?? 'Detached commit'}</dd></div>
@@ -27,7 +27,7 @@ export function RepositoryView({ project }: { project: string }) {
               <Panel title={count(branches.length, 'branch', 'branches')}>
                 <div className="scroll" tabIndex={0} role="region" aria-label="Branches"><table>
                   <thead><tr><th scope="col">Branch</th><th scope="col">Commit</th><th scope="col">History</th></tr></thead>
-                  <tbody>{branches.map((b) => <tr key={`${b.remote}:${b.name}`}><td className="mono">{b.name}{b.remote && <span className="tag">remote</span>}</td><td className="mono">{b.commit.slice(0, 10)}</td><td>{MERGED[b.mergedIntoHead] ?? 'Not known'}</td></tr>)}</tbody>
+                  <tbody>{branches.map((b) => <tr key={`${b.remote}:${b.name}`}><td className="mono">{b.name}{b.remote && <span className="tag">remote</span>}</td><td className="mono">{b.commit.slice(0, 10)}</td><td className="nowrap">{MERGED[b.mergedIntoHead] ?? 'Not known'}</td></tr>)}</tbody>
                 </table></div>
                 <p className="foot">Remote branches show the last fetch. Atlas never fetches.{historyIncomplete && ' History is partial, so some relations are not known.'}</p>
               </Panel>

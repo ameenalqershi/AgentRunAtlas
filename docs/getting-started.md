@@ -22,7 +22,7 @@ dotnet src/AgentRunAtlas.Cli/bin/Release/net10.0/agentrunatlas.dll help
 agentrunatlas watch ~/work/my-app --logs claude,codex
 ```
 
-The command names what it will read and asks you to approve it. It then starts the host on `127.0.0.1` and opens the dashboard with a one-time sign-in link. Start an agent in that directory and its session appears within about a second.
+The command names what it will read and asks you to approve it. It then starts the host on `127.0.0.1` and opens the dashboard with a one-time sign-in link. Start an agent in that directory, or in one below it, and its session appears within about a second. To tell your project from a neighbour with a similar name, Atlas can read the working directory in that neighbour's log. It keeps nothing of it.
 
 - `agentrunatlas up --detach` runs the host in the background for every approved project.
 - `agentrunatlas open` gives a new sign-in link. `status`, `doctor` and `stop` do what they say.
@@ -33,7 +33,7 @@ The command names what it will read and asks you to approve it. It then starts t
 
 | View | Content |
 |---|---|
-| Sessions | Status, running tools, reported tasks and attention requests, for each session |
+| Sessions | A timeline of turns and tool calls, status, running tools, reported tasks and attention requests, for each session |
 | Tasks | Coordinated tasks, lease holders, handoffs, evidence and the acceptance result |
 | Map | Components from `PLAN.md`, their dependencies, and who touched their files |
 | Files | The project's files with reported writes and observed changes |
@@ -45,6 +45,8 @@ The command names what it will read and asks you to approve it. It then starts t
 Each fact has a source. **Reported** means that an agent or its log said so. **Observed** means that the host saw it in the file system or in Git. **Inferred** means that Atlas derived it, and it can be wrong. **Verified** means that Atlas read it from the system that produced it. Missing data is shown as unknown and never as success.
 
 `agentrunatlas init` previews a starter `PLAN.md` for the map. Without a plan, the map shows areas that are inferred from directories.
+
+![The component map of a synthetic project, coloured by recent file touches](images/map.png)
 
 ## Desktop window
 

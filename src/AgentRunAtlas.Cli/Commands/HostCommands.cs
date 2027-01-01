@@ -169,14 +169,14 @@ public sealed partial class AtlasCli
             await WriteJsonAsync(new { running = true, processId = client.Host.ProcessId, address = client.Host.Address, status });
             return ExitCode.Success;
         }
-        await output.WriteLineAsync($"Running: {client.Host.Address} (process {client.Host.ProcessId}, version {status.Version}, since {status.StartedAt.ToLocalTime():g})");
+        await output.WriteLineAsync($"Running: {client.Host.Address} (process {client.Host.ProcessId}, version {status.Version}, since {status.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)})");
         foreach (var node in status.Nodes)
             await output.WriteLineAsync($"\nnode {node.Name}  {node.State}, {node.Lag} events behind{string.Concat(node.Reasons.Select(r => "\n  " + r))}");
         foreach (var project in status.Projects)
         {
             await output.WriteLineAsync($"\n{project.Name}  [{project.Id[..8]}]\n  {Describe(project)}");
             foreach (var source in project.Sources)
-                await output.WriteLineAsync($"  {source.Source,-8} {source.State}{(source.Detail is null ? "" : " - " + source.Detail)}");
+                await output.WriteLineAsync($"  {source.Source,-8} {Words(source.State)}{(source.Detail is null ? "" : " - " + source.Detail)}");
             if (project.Git is { State: "ready" } git)
                 await output.WriteLineAsync($"  git      {git.Branch ?? "detached"}, {git.ChangedEntries} changed");
             if (project.Plan is { State: not "missing" } plan)
@@ -184,6 +184,9 @@ public sealed partial class AtlasCli
         }
         return ExitCode.Success;
     }
+
+    /// <summary>"notApproved" becomes "not approved".</summary>
+    private static string Words(string code) => string.Concat(code.Select(c => char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
 
     private Task<int> StopAsync(Arguments arguments, CancellationToken cancellationToken) => StopHostAsync(State(), arguments, cancellationToken);
     private async Task<int> StopHostAsync(AtlasState state, Arguments arguments, CancellationToken cancellationToken)
