@@ -1,0 +1,7 @@
+flowchart TD
+ A["Bounded tree page and file activity"] --> B["Resolve selection and calculate heat from observed events"]
+ B --> C{"Path and page within project scope?"}
+ C -->|Yes| D["Render tree and heat with truncation label"]
+ C -->|No| E["Hide forbidden path or show incomplete data"]
+ D --> F["Refresh rename and decay without false attribution"]
+ E --> G["Keep incomplete or blocked with evidence"]

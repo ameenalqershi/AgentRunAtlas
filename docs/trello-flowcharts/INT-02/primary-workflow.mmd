@@ -1,0 +1,7 @@
+flowchart TD
+ A["Scoped agent writes branches and tasks"] --> B["Compare worktree isolation and overlapping paths"]
+ B --> C{"Evidence of overlap or actual conflict exists?"}
+ C -->|Yes| D["Emit conflict candidate with explanation"]
+ C -->|No| E["No candidate or unknown due to missing evidence"]
+ D --> F["Reevaluate when revision or ownership changes"]
+ E --> G["Keep incomplete or blocked with evidence"]

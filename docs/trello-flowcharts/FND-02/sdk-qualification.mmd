@@ -1,0 +1,15 @@
+flowchart TD
+ A[Microsoft SDK release metadata] --> B[Select .NET 10 SDK and platform]
+ B --> C[Download isolated SDK]
+ C --> D{SHA-512 valid?}
+ D -->|No| X[Reject archive]
+ D -->|Yes| E[Install isolated tools]
+ E --> F[Restore build run smoke]
+ F --> G{Local environment passes?}
+ G -->|No| H[Diagnose and repair]
+ H --> F
+ G -->|Yes| I[Pin global.json and CI matrix]
+ I --> J[Real product tests on supported OS]
+ J --> K{All mandatory checks pass?}
+ K -->|No| H
+ K -->|Yes| L[Environment gate evidence]

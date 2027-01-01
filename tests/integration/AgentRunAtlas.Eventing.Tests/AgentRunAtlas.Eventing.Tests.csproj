@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <StartupObject>AgentRunAtlas.Eventing.Tests.ReaderCrashHarness</StartupObject>
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/AgentRunAtlas.Eventing/AgentRunAtlas.Eventing.csproj" />
+    <ProjectReference Include="../../../src/AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+    <ProjectReference Include="../../../src/AgentRunAtlas.Api/AgentRunAtlas.Api.csproj" />
+    <ProjectReference Include="../../../src/AgentRunAtlas.Providers.Claude/AgentRunAtlas.Providers.Claude.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+</Project>

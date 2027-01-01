@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <StartupObject>AgentRunAtlas.Monitoring.Tests.MonitorCrash</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/AgentRunAtlas.Monitoring/AgentRunAtlas.Monitoring.csproj" />
+  </ItemGroup>
+</Project>

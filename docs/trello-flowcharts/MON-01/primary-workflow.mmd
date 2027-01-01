@@ -1,0 +1,7 @@
+flowchart TD
+ A["Normalized session and tool event"] --> B["Lookup composite session identity and prior state"]
+ B --> C{"Transition allowed for current lifecycle?"}
+ C -->|Yes| D["Update run turn tool or child projection"]
+ C -->|No| E["Record invalid or out of order event"]
+ D --> F["Expose current state and confidence"]
+ E --> G["Keep incomplete or blocked with evidence"]

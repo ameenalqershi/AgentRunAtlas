@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Runtime/AgentRunAtlas.Runtime.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Providers.Claude/AgentRunAtlas.Providers.Claude.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />
+  </ItemGroup>
+</Project>

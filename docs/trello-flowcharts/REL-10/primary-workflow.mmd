@@ -1,0 +1,7 @@
+flowchart TD
+ A["All preceding release receipts and stable candidate"] --> B["Verify security SBOM upgrade rollback and reliability"]
+ B --> C{"All stable acceptance and review gates pass?"}
+ C -->|Yes| D["Publish stable tag and immutable checksums"]
+ C -->|No| E["Block stable release and resolve evidence gaps"]
+ D --> F["Verify deployed artifacts and release notes"]
+ E --> G["Keep incomplete or blocked with evidence"]

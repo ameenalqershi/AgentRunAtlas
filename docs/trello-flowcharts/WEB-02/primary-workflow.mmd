@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized project registry and snapshots"] --> B["Choose project and bind scoped subscriptions"]
+ B --> C{"Requested project authorized and available?"}
+ C -->|Yes| D["Show selected project and fleet summary"]
+ C -->|No| E["Show denied unavailable or stale project"]
+ D --> F["Cancel old subscription and prevent cross scope data"]
+ E --> G["Keep incomplete or blocked with evidence"]

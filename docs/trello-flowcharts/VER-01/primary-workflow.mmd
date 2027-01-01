@@ -1,0 +1,7 @@
+flowchart TD
+ A["Source evidence receipt and revision"] --> B["Validate scope digest timestamp and evidence class"]
+ B --> C{"Receipt valid and source identifiable?"}
+ C -->|Yes| D["Append immutable ledger record"]
+ C -->|No| E["Reject tampered or unscoped evidence"]
+ D --> F["Expose confidence and provenance without auto verification"]
+ E --> G["Keep incomplete or blocked with evidence"]

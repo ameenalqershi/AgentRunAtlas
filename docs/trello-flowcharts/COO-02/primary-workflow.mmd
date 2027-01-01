@@ -1,0 +1,7 @@
+flowchart TD
+ A["Current task checkpoint and evidence receipts"] --> B["Validate revision scope blockers and next safe action"]
+ B --> C{"Receiving agent accepts current checkpoint?"}
+ C -->|Yes| D["Append immutable handoff and transfer lease"]
+ C -->|No| E["Reject stale incomplete or unauthorized handoff"]
+ D --> F["Resume from evidence without claiming completion"]
+ E --> G["Keep incomplete or blocked with evidence"]

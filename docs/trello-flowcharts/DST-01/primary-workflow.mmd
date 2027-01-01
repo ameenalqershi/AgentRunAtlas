@@ -1,0 +1,7 @@
+flowchart TD
+ A["Node enrollment request and owner approval"] --> B["Validate bootstrap identity and project scope"]
+ B --> C{"Enrollment authorized and unique?"}
+ C -->|Yes| D["Issue scoped rotating credential and node identity"]
+ C -->|No| E["Deny invalid or duplicate enrollment"]
+ D --> F["Record audit and support revocation"]
+ E --> G["Keep incomplete or blocked with evidence"]

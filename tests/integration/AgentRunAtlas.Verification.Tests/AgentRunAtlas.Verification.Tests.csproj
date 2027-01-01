@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../src/AgentRunAtlas.Verification/AgentRunAtlas.Verification.csproj" />
+  </ItemGroup>
+</Project>

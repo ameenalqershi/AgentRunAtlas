@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized project and retention policy"] --> B["Select eligible event history and archive projection"]
+ B --> C{"Scope retention and export rules valid?"}
+ C -->|Yes| D["Archive or export redacted records atomically"]
+ C -->|No| E["Reject or rollback unsafe operation"]
+ D --> F["Retain audit receipt and unaffected projects"]
+ E --> G["Keep incomplete or blocked with evidence"]

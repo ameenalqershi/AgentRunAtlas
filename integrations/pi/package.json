@@ -1,0 +1,10 @@
+{
+  "name": "@agentrunatlas/pi",
+  "private": true,
+  "version": "0.6.0",
+  "description": "Reports pi session and tool metadata to a local AgentRunAtlas",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "pi": { "extensions": ["./index.ts"] },
+  "scripts": { "test": "node --test" }
+}

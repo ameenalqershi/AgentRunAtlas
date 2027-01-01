@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+  </ItemGroup>
+</Project>

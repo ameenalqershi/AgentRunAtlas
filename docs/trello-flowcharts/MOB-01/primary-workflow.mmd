@@ -1,0 +1,7 @@
+flowchart TD
+ A["Mobile login and project selection"] --> B["Validate device credential and scoped Hub connection"]
+ B --> C{"Authorized session and network available?"}
+ C -->|Yes| D["Render fleet project and session read only views"]
+ C -->|No| E["Show offline cached state or revoked access"]
+ D --> F["Reconnect and refresh scoped snapshot"]
+ E --> G["Keep incomplete or blocked with evidence"]

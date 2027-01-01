@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authorized event and notification preference"] --> B["Evaluate permission dedupe and sensitive lock screen fields"]
+ B --> C{"User opted in and event eligible?"}
+ C -->|Yes| D["Deliver minimal notification and scoped deep link"]
+ C -->|No| E["Suppress or queue without private content"]
+ D --> F["On open reauthorize and refresh session"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,7 @@
+flowchart TD
+ A["Exact product SHA and platform matrix"] --> B["Run portable unit integration and regression tests"]
+ B --> C{"Mandatory platform checks pass?"}
+ C -->|Yes| D["Record OS runtime and raw results"]
+ C -->|No| E["Open failure with reproducible fixture"]
+ D --> F["Independent review of skips and regressions"]
+ E --> G["Keep incomplete or blocked with evidence"]

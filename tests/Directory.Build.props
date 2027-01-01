@@ -1,0 +1,17 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <AtlasTestPlatform Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</AtlasTestPlatform>
+    <AtlasTestPlatform Condition="$([MSBuild]::IsOSPlatform('OSX'))">macos</AtlasTestPlatform>
+    <AtlasTestPlatform Condition="$([MSBuild]::IsOSPlatform('Windows'))">windows</AtlasTestPlatform>
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)../eng/$(AtlasTestPlatform).runsettings</RunSettingsFilePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

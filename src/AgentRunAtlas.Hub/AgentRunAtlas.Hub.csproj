@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <ProjectReference Include="../AgentRunAtlas.Host/AgentRunAtlas.Host.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Node/AgentRunAtlas.Node.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentRunAtlas.Hub.Tests" />
+  </ItemGroup>
+</Project>

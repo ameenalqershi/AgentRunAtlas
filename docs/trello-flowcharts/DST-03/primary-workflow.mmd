@@ -1,0 +1,7 @@
+flowchart TD
+ A["Node heartbeat and committed sequence"] --> B["Compare last seen lag and clock skew"]
+ B --> C{"Heartbeat and scope valid?"}
+ C -->|Yes| D["Calculate online degraded offline or unknown status"]
+ C -->|No| E["Quarantine invalid heartbeat and show uncertainty"]
+ D --> F["Publish fleet health without false completion"]
+ E --> G["Keep incomplete or blocked with evidence"]

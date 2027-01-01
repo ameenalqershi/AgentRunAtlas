@@ -1,0 +1,15 @@
+flowchart TD
+ A[Local Preview 0.1] --> B{Local end to end gate passed?}
+ B -->|No| C[Fix and retest]
+ C --> A
+ B -->|Yes| D[Parity 0.2]
+ D --> E{Reference parity verified?}
+ E -->|No| F[Resolve gaps]
+ F --> D
+ E -->|Yes| G[Distributed 0.3]
+ G --> H[Engineering Intelligence 0.4]
+ H --> I[Integrations and Mobile 0.5]
+ I --> J[Coordination 0.6]
+ J --> K{All security and release gates passed?}
+ K -->|No| L[Block stable release]
+ K -->|Yes| M[Stable 1.0]

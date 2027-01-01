@@ -1,0 +1,7 @@
+flowchart TD
+ A["Engineering intelligence and ledger candidate"] --> B["Verify impact conflicts metrics and CI evidence"]
+ B --> C{"Provenance and exact SHA checks pass?"}
+ C -->|Yes| D["Publish qualified analytics release"]
+ C -->|No| E["Block unsupported claims and failures"]
+ D --> F["Audit independent verification receipts"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,15 @@
+flowchart TD
+ A[Approved name and governance] --> B{Existing repository?}
+ B -->|Yes| C[Inspect main and avoid duplicate]
+ B -->|No| D[Create public repository]
+ C --> E[Prepare foundation branch]
+ D --> E
+ E --> F[License notices docs templates CODEOWNERS]
+ F --> G[Check secrets and references]
+ G --> H{Validation passed?}
+ H -->|No| F
+ H -->|Yes| I[Logical commits and PR]
+ I --> J[Required CI and independent review]
+ J --> K{Authorized merge?}
+ K -->|No| L[Keep in review]
+ K -->|Yes| M[Record main SHA and Trello links]

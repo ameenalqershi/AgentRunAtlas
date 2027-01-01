@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- eng/package.sh keeps the lock data of a platform-specific restore out of the repository. -->
+    <NuGetLockFilePath Condition="'$(PackageLockDirectory)' != ''">$(PackageLockDirectory)/$(MSBuildProjectName).lock.json</NuGetLockFilePath>
+    <Version>0.6.0-preview.1</Version>
+    <Product>AgentRunAtlas</Product>
+    <Authors>Ameen Alqershi</Authors>
+    <Copyright>Copyright Ameen Alqershi. Licensed under Apache-2.0.</Copyright>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/ameenalqershi/AgentRunAtlas</RepositoryUrl>
+  </PropertyGroup>
+</Project>

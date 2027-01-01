@@ -1,0 +1,7 @@
+flowchart TD
+ A["Watch status doctor or stop command"] --> B["Validate approved path process ownership and port"]
+ B --> C{"Command and ownership valid?"}
+ C -->|Yes| D["Start or inspect or stop owned local host"]
+ C -->|No| E["Return meaningful exit code without side effects"]
+ D --> F["Report endpoint and diagnostics"]
+ E --> G["Keep incomplete or blocked with evidence"]

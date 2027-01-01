@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../AgentRunAtlas.Storage/AgentRunAtlas.Storage.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Built by `npm run build` in apps/web. A build without it still serves the API. -->
+    <EmbeddedResource Include="../../apps/web/dist/**/*" LinkBase="web" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentRunAtlas.Api.Tests" />
+  </ItemGroup>
+</Project>

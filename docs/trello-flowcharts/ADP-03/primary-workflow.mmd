@@ -1,0 +1,7 @@
+flowchart TD
+ A["Authenticated hook and project ID"] --> B["Enforce bounded schema scope replay and redaction"]
+ B --> C{"Authorized and valid event?"}
+ C -->|Yes| D["Normalize and queue for commit"]
+ C -->|No| E["Return controlled denial without payload leakage"]
+ D --> F["Acknowledge committed disposition"]
+ E --> G["Keep incomplete or blocked with evidence"]

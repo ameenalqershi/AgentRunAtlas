@@ -1,0 +1,7 @@
+flowchart TD
+ A["Terminal cwd and versioned panel request"] --> B["Match approved repository and validate feed schema"]
+ B --> C{"Compatible scoped local feed found?"}
+ C -->|Yes| D["Render read only panel and focus graph"]
+ C -->|No| E["Show stale or unavailable feed"]
+ D --> F["Launch owned monitor only on explicit user action"]
+ E --> G["Keep incomplete or blocked with evidence"]

@@ -1,0 +1,7 @@
+flowchart TD
+ A["User node or service credential"] --> B["Validate TLS identity token lifetime and project role"]
+ B --> C{"Authorized scope and active credential?"}
+ C -->|Yes| D["Allow least privilege operation with audit"]
+ C -->|No| E["Deny and record sanitized security event"]
+ D --> F["Rotate or revoke credentials"]
+ E --> G["Keep incomplete or blocked with evidence"]

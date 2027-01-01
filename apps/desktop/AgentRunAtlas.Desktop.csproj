@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>agentrunatlas-desktop</AssemblyName>
+    <RootNamespace>AgentRunAtlas.Desktop</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" />
+    <ProjectReference Include="../../src/AgentRunAtlas.Host/AgentRunAtlas.Host.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../web/public/icon-512.png" Link="icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

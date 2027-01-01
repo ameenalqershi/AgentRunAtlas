@@ -1,0 +1,7 @@
+flowchart TD
+ A["Init projects up or autostart request"] --> B["Compute proposed config changes and registry actions"]
+ B --> C{"Explicit approval and schema valid?"}
+ C -->|Yes| D["Apply idempotent changes to approved scope"]
+ C -->|No| E["Cancel or reject without changing files"]
+ D --> F["Verify registry and report changes"]
+ E --> G["Keep incomplete or blocked with evidence"]

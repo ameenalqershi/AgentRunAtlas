@@ -1,0 +1,7 @@
+flowchart TD
+ A["Scoped client request and last watermark"] --> B["Authorize project and read consistent snapshot"]
+ B --> C{"Client watermark is replayable?"}
+ C -->|Yes| D["Stream committed events from watermark"]
+ C -->|No| E["Issue fresh scoped snapshot if gap detected"]
+ D --> F["Maintain ordered UI state and backpressure"]
+ E --> G["Keep incomplete or blocked with evidence"]

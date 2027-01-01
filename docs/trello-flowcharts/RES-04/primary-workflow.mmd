@@ -1,0 +1,7 @@
+flowchart TD
+ A["Code inventory and runtime evidence"] --> B["Map individual behaviors to feature IDs and card IDs"]
+ B --> C{"Source and acceptance evidence complete?"}
+ C -->|Yes| D["Register reference scope and test contract"]
+ C -->|No| E["Keep missing behavior explicitly unverified"]
+ D --> F["PAR-01 independent parity gate"]
+ E --> G["Keep incomplete or blocked with evidence"]

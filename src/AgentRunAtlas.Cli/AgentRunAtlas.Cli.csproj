@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agentrunatlas</AssemblyName>
+    <RootNamespace>AgentRunAtlas.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../AgentRunAtlas.Host/AgentRunAtlas.Host.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Hub/AgentRunAtlas.Hub.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Mcp/AgentRunAtlas.Mcp.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Hub.Tests" />
+  </ItemGroup>
+</Project>

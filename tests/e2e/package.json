@@ -1,0 +1,16 @@
+{
+  "name": "@agentrunatlas/e2e",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "playwright test --trace off"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
+    "axe-core": "^4.14.1"
+  }
+}

@@ -1,0 +1,7 @@
+flowchart TD
+ A["Local preview candidate and required receipts"] --> B["Validate CI security and clean installation"]
+ B --> C{"All local preview gates passed?"}
+ C -->|Yes| D["Create signed or checksummed release artifacts"]
+ C -->|No| E["Block release and repair missing gate"]
+ D --> F["Verify published artifacts and exact SHA"]
+ E --> G["Keep incomplete or blocked with evidence"]

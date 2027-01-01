@@ -1,0 +1,14 @@
+flowchart TD
+ A[Approved project root and ignore rules] --> B[Enumerate directory safely]
+ B --> C{Excluded or outside scope?}
+ C -->|Yes| D[Skip subtree without watch]
+ C -->|No| E{Watch budget available?}
+ E -->|No| F[Mark partial and schedule reconciliation]
+ E -->|Yes| G[Register directory watcher]
+ G --> H{Overflow or ENOSPC?}
+ H -->|No| I[Coalesce and validate event]
+ I --> J[Emit FileActivity without unsupported attribution]
+ H -->|Yes| K[Dispose affected watcher and backoff]
+ K --> F
+ F --> L[Compare bounded filesystem snapshot]
+ L --> B

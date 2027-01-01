@@ -1,0 +1,7 @@
+flowchart TD
+ A["Approved Claude projects JSONL"] --> B["Read bounded records and pair tool uses with results"]
+ B --> C{"Recognized event and valid session scope?"}
+ C -->|Yes| D["Emit normalized lifecycle task and tool events"]
+ C -->|No| E["Keep unknown row as sanitized diagnostic"]
+ D --> F["Correlate hook and log by scoped evidence"]
+ E --> G["Keep incomplete or blocked with evidence"]

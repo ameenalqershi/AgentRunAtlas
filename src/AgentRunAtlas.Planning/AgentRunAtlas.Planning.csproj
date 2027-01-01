@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Planning.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+</Project>

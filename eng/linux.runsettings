@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Excludes native fixtures that cannot execute on this operating system. Excluded cases are not counted as passing. -->
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>Platform!=WindowsJunction&amp;Platform!=WindowsNative&amp;Platform!=MacNative&amp;Platform!=PortableNative</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>

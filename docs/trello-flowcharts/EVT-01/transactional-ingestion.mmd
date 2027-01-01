@@ -1,0 +1,12 @@
+flowchart TD
+ A[Validated normalized event and source cursor] --> B[Begin SQLite transaction]
+ B --> C{Event identity already exists?}
+ C -->|Yes| D[No duplicate projection]
+ C -->|No| E[Insert event and update projection]
+ D --> F[Advance safe contiguous cursor]
+ E --> F
+ F --> G{Commit successful?}
+ G -->|No| H[Rollback and retain previous cursor]
+ H --> I[Retry with bounded backoff]
+ I --> B
+ G -->|Yes| J[Notify subscribers of committed watermark]

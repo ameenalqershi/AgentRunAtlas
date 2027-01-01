@@ -1,0 +1,13 @@
+flowchart TD
+ A[Committed event on Node] --> B[(Durable scoped outbox)]
+ B --> C{Authorized Hub connection?}
+ C -->|No| D[Retain and backoff]
+ D --> C
+ C -->|Yes| E[Send bounded batch and sequence]
+ E --> F[Hub authenticate validate deduplicate]
+ F --> G{Hub transaction committed?}
+ G -->|No| D
+ G -->|Yes| H[Return contiguous ACK]
+ H --> I{ACK matches node and scope?}
+ I -->|No| D
+ I -->|Yes| J[Advance outbox checkpoint]

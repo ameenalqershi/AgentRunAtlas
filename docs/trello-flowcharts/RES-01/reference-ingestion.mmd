@@ -1,0 +1,22 @@
+flowchart TD
+  A[Claude / Codex logs]:::input --> B[Provider discovery]:::agent
+  B --> C[LogTailReader bounded read]:::active
+  C --> D{Complete JSON record?}:::decision
+  D -->|Partial| E[Keep cursor at complete line]:::neutral
+  E --> C
+  D -->|Malformed| F[Skip record]:::error
+  F --> C
+  D -->|Valid| G[Provider effects]:::success
+  H[Hooks / pi relay]:::agent --> G
+  G --> I[Run and activity model]:::active
+  J[PLAN.md / Git / filesystem]:::input --> I
+  I --> K[JSON state + cursors]:::neutral
+  I --> L[SSE /events and model]:::success
+  L --> M[Web project map]:::success
+  classDef input fill:#dbeafe,stroke:#2563eb
+  classDef agent fill:#ede9fe,stroke:#7c3aed
+  classDef active fill:#ffedd5,stroke:#ea580c
+  classDef decision fill:#fef3c7,stroke:#ca8a04
+  classDef error fill:#fee2e2,stroke:#dc2626
+  classDef neutral fill:#e5e7eb,stroke:#6b7280
+  classDef success fill:#dcfce7,stroke:#16a34a

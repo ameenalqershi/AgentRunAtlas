@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../src/AgentRunAtlas.Providers.Codex/AgentRunAtlas.Providers.Codex.csproj" />
+  </ItemGroup>
+</Project>
