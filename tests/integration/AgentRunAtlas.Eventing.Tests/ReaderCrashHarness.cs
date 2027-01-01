@@ -38,8 +38,10 @@ internal static class ReaderCrashHarness
 {
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == "projection-crash") return ProjectionCrash.Run(args);
-        if (args.Length != 5 || args[0] != "reader-crash" || args[3] is not ("before" or "after")) return 2;
+        if (args.Length > 0 && args[0] == "projection-crash")
+            return ProjectionCrash.Run(args);
+        if (args.Length != 5 || args[0] != "reader-crash" || args[3] is not ("before" or "after"))
+            return 2;
         var store = new SqliteEventStore(args[1]);
         var checkpoint = store.GetCheckpoint(RecoveryFixture.Scope);
         var committer = new TerminatingCommitter(new NormalizedLogCommitter(store, RecoveryFixture.Scope), args[3], args[4]);
@@ -53,9 +55,11 @@ internal static class ReaderCrashHarness
     {
         public async ValueTask CommitAsync(LogReadBatch batch, CancellationToken cancellationToken)
         {
-            if (phase == "before") Terminate();
+            if (phase == "before")
+                Terminate();
             await inner.CommitAsync(batch, cancellationToken);
-            if (phase == "after") Terminate();
+            if (phase == "after")
+                Terminate();
         }
 
         private void Terminate()

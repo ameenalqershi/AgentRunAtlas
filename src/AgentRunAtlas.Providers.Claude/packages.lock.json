@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "dependencies": {
     "net10.0": {
       "Microsoft.Data.Sqlite": {
@@ -51,8 +51,8 @@
       "agentrunatlas.application": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Contracts": "[1.0.0, )",
-          "AgentRunAtlas.Domain": "[1.0.0, )"
+          "AgentRunAtlas.Contracts": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )"
         }
       },
       "agentrunatlas.contracts": {
@@ -64,9 +64,9 @@
       "agentrunatlas.security": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Application": "[1.0.0, )",
-          "AgentRunAtlas.Contracts": "[1.0.0, )",
-          "AgentRunAtlas.Domain": "[1.0.0, )"
+          "AgentRunAtlas.Application": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Contracts": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )"
         }
       }
     }

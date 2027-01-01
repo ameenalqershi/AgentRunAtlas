@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "dependencies": {
     "net10.0": {
       "coverlet.collector": {
@@ -96,7 +96,7 @@
       "agentrunatlas.git": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Graph": "[1.0.0, )"
+          "AgentRunAtlas.Graph": "[0.6.0-preview.1, )"
         }
       },
       "agentrunatlas.graph": {

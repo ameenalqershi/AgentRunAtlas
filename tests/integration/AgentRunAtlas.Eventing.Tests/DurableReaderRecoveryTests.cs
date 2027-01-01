@@ -21,7 +21,8 @@ public sealed class DurableReaderRecoveryTests : IDisposable
     public async Task Process_termination_before_or_after_reader_commit_recovers_without_loss_or_duplicates(string phase, bool persisted)
     {
         var record = Record(0);
-        await using (var stream = File.Create(Source)) await AppendAsync(stream, record);
+        await using (var stream = File.Create(Source))
+            await AppendAsync(stream, record);
         await TerminateReaderAsync(phase);
 
         var reopened = new SqliteEventStore(Database);
@@ -60,12 +61,14 @@ public sealed class DurableReaderRecoveryTests : IDisposable
         var limited = new SqliteEventStore(Database, maxPages: 32);
         var reader = new IncrementalJsonlReader(new(maxRecordBytes: 2048, maxBatchBytes: 2 * 1024 * 1024,
             maxRecords: 1024, readBufferBytes: 4096));
-        await using (var create = File.Create(Source)) await AppendAsync(create, Record(0));
+        await using (var create = File.Create(Source))
+            await AppendAsync(create, Record(0));
         LogCursor initial;
         await using (var first = File.OpenRead(Source))
             initial = await reader.ReadAndCommitAsync(first, Scope.Generation, new(Scope.Generation), new NormalizedLogCommitter(limited, Scope));
         await using (var append = new FileStream(Source, FileMode.Open, FileAccess.ReadWrite))
-            for (var i = 0; i < 1024; i++) await AppendAsync(append, Record(append.Length, EventKind.SessionIdle));
+            for (var i = 0; i < 1024; i++)
+                await AppendAsync(append, Record(append.Length, EventKind.SessionIdle));
 
         await using (var source = File.OpenRead(Source))
         {
@@ -92,11 +95,13 @@ public sealed class DurableReaderRecoveryTests : IDisposable
     public async Task Native_same_size_replacement_keeps_both_generations_and_their_checkpoints()
     {
         var root = directory.FullName;
-        if (OperatingSystem.IsMacOS() && root.StartsWith("/var/", StringComparison.Ordinal)) root = "/private" + root;
+        if (OperatingSystem.IsMacOS() && root.StartsWith("/var/", StringComparison.Ordinal))
+            root = "/private" + root;
         var sourceDirectory = Path.Combine(root, "authorized");
         Directory.CreateDirectory(sourceDirectory);
         var path = Path.Combine(sourceDirectory, "source.jsonl");
-        await using (var create = File.Create(path)) await AppendAsync(create, Record(0));
+        await using (var create = File.Create(path))
+            await AppendAsync(create, Record(0));
         using var pinned = new PinnedSourceRoot(sourceDirectory);
         var first = pinned.OpenReadWithIdentity("source.jsonl");
         var reader = new IncrementalJsonlReader();
@@ -112,7 +117,8 @@ public sealed class DurableReaderRecoveryTests : IDisposable
 
         var replacementScope = new SourceScope(Scope.DeviceId, Scope.ProjectId, Scope.Provider, ReplacementGeneration);
         var replacement = Path.Combine(sourceDirectory, "replacement.jsonl");
-        await using (var create = File.Create(replacement)) await AppendAsync(create, Record(0, scope: replacementScope));
+        await using (var create = File.Create(replacement))
+            await AppendAsync(create, Record(0, scope: replacementScope));
         Assert.Equal(length, new FileInfo(replacement).Length);
         File.Move(replacement, path, overwrite: true);
         var next = pinned.OpenReadWithIdentity("source.jsonl");
@@ -136,7 +142,8 @@ public sealed class DurableReaderRecoveryTests : IDisposable
     [Fact]
     public async Task Partial_multibyte_append_survives_database_reopen_and_never_persists_raw_extension()
     {
-        await using (var create = File.Create(Source)) await AppendAsync(create, Record(0));
+        await using (var create = File.Create(Source))
+            await AppendAsync(create, Record(0));
         var firstLength = new FileInfo(Source).Length;
         var second = Encoding.UTF8.GetString(Record(firstLength, EventKind.SessionIdle));
         const string marker = "SYNTHETIC-é-PRIVATE-EXTENSION";
@@ -152,7 +159,8 @@ public sealed class DurableReaderRecoveryTests : IDisposable
             Assert.Equal(firstLength, cursor.Offset);
         }
         Assert.Equal(1, new SqliteEventStore(Database).GetSessionEventCount(Scope, Session));
-        await using (var append = new FileStream(Source, FileMode.Append, FileAccess.Write)) await append.WriteAsync(bytes.AsMemory(split));
+        await using (var append = new FileStream(Source, FileMode.Append, FileAccess.Write))
+            await append.WriteAsync(bytes.AsMemory(split));
         var reopened = new SqliteEventStore(Database);
         await using (var source = File.OpenRead(Source))
         {
@@ -211,7 +219,8 @@ public sealed class DurableReaderRecoveryTests : IDisposable
         {
             await using var source = File.OpenRead(Source);
             var batch = await new IncrementalJsonlReader().ReadBatchAsync(source, Scope.Generation, new(Scope.Generation));
-            if (Interlocked.Increment(ref ready) == 2) gate.SetResult();
+            if (Interlocked.Increment(ref ready) == 2)
+                gate.SetResult();
             await gate.Task.WaitAsync(TimeSpan.FromSeconds(20));
             await new NormalizedLogCommitter(store, Scope).CommitAsync(batch, CancellationToken.None);
         }
@@ -234,7 +243,8 @@ public sealed class DurableReaderRecoveryTests : IDisposable
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try { await process.WaitForExitAsync(timeout.Token); }
+        try
+        { await process.WaitForExitAsync(timeout.Token); }
         finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         Assert.True(File.Exists(marker), $"Crash fixture failed to reach its stage: {await error} {await output}");
         Assert.Equal(phase, await File.ReadAllTextAsync(marker));

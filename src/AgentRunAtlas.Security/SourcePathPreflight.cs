@@ -11,7 +11,8 @@ public static class SourcePathPreflight
             !Path.IsPathFullyQualified(trustedRoot))
             return false;
         var segments = relativePath.Split('/');
-        if (segments.Length > 128 || segments.Any(InvalidSegment)) return false;
+        if (segments.Length > 128 || segments.Any(InvalidSegment))
+            return false;
         try
         {
             var current = Path.GetFullPath(trustedRoot);
@@ -22,9 +23,11 @@ public static class SourcePathPreflight
             {
                 current = Path.Combine(current, segments[i]);
                 var attributes = File.GetAttributes(current);
-                if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    return false;
                 var isDirectory = (attributes & FileAttributes.Directory) != 0;
-                if (isDirectory != (i < segments.Length - 1)) return false;
+                if (isDirectory != (i < segments.Length - 1))
+                    return false;
             }
             return true;
         }

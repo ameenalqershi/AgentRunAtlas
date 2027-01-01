@@ -21,8 +21,10 @@ public sealed class ScopedGrant
         DateTimeOffset now, TimeSpan lifetime)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(project);
-        if (project.Length > 256) throw new ArgumentOutOfRangeException(nameof(project));
-        if (!Enum.IsDefined(capability)) throw new ArgumentOutOfRangeException(nameof(capability));
+        if (project.Length > 256)
+            throw new ArgumentOutOfRangeException(nameof(project));
+        if (!Enum.IsDefined(capability))
+            throw new ArgumentOutOfRangeException(nameof(capability));
         if (lifetime <= TimeSpan.Zero || lifetime > TimeSpan.FromHours(1))
             throw new ArgumentOutOfRangeException(nameof(lifetime));
         var secret = RandomNumberGenerator.GetBytes(32);
@@ -43,8 +45,11 @@ public sealed class ScopedGrant
             capability != requestedCapability || token is null || token.Length != 64)
             return false;
         byte[] bytes;
-        try { bytes = Convert.FromHexString(token); } catch (FormatException) { return false; }
-        try { return CryptographicOperations.FixedTimeEquals(digest, SHA256.HashData(bytes)); }
+        try
+        { bytes = Convert.FromHexString(token); }
+        catch (FormatException) { return false; }
+        try
+        { return CryptographicOperations.FixedTimeEquals(digest, SHA256.HashData(bytes)); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 }

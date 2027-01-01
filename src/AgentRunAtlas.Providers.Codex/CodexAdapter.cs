@@ -47,7 +47,8 @@ public sealed class CodexAdapter : IDisposable
     public CodexAdapter(AtlasId device, AtlasId project, Guid providerSession, string approvedWorkingRoot,
         ReadOnlySpan<byte> ownerKey)
     {
-        ArgumentNullException.ThrowIfNull(device); ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(project);
         if (providerSession == Guid.Empty || ownerKey.Length != 32 || !Path.IsPathFullyQualified(approvedWorkingRoot))
             throw new ArgumentException("Authorized Codex scope required.");
         this.providerSession = providerSession;
@@ -62,16 +63,20 @@ public sealed class CodexAdapter : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             ArgumentNullException.ThrowIfNull(generation);
-            if (position < 0) throw new ArgumentOutOfRangeException(nameof(position));
-            if (utf8.Length > MaxRowBytes) return Rejected("row-limit");
+            if (position < 0)
+                throw new ArgumentOutOfRangeException(nameof(position));
+            if (utf8.Length > MaxRowBytes)
+                return Rejected("row-limit");
             try
             {
                 _ = new UTF8Encoding(false, true).GetCharCount(utf8.Span);
                 using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = 24 });
                 var row = document.RootElement;
-                if (row.ValueKind != JsonValueKind.Object || !Unique(row)) return Rejected("invalid-schema");
+                if (row.ValueKind != JsonValueKind.Object || !Unique(row))
+                    return Rejected("invalid-schema");
                 var payload = Property(row, "payload");
-                if (payload.ValueKind != JsonValueKind.Object) return Rejected("invalid-payload");
+                if (payload.ValueKind != JsonValueKind.Object)
+                    return Rejected("invalid-payload");
                 var effects = new List<CodexEffect>();
                 var next = state with { Pending = new(state.Pending) };
                 var at = Timestamp(Text(row, "timestamp"));
@@ -83,14 +88,17 @@ public sealed class CodexAdapter : IDisposable
                 }
                 void LoseScope()
                 {
-                    next = CodexState.Empty(); at = null; Emit(CodexEffectKind.ScopeUnavailable);
+                    next = CodexState.Empty();
+                    at = null;
+                    Emit(CodexEffectKind.ScopeUnavailable);
                 }
                 var type = Text(row, "type");
                 if (type == "session_meta")
                 {
                     if (!Guid.TryParseExact(Text(payload, "id"), "D", out var id) || id != providerSession)
                         return Rejected("session-scope");
-                    if (!InScope(Text(payload, "cwd"))) LoseScope();
+                    if (!InScope(Text(payload, "cwd")))
+                        LoseScope();
                     else
                     {
                         var parentText = Text(payload, "parent_thread_id") ?? Text(
@@ -103,26 +111,31 @@ public sealed class CodexAdapter : IDisposable
                 }
                 else if (type == "turn_context")
                 {
-                    if (!InScope(Text(payload, "cwd"))) LoseScope();
+                    if (!InScope(Text(payload, "cwd")))
+                        LoseScope();
                     else
                     {
                         var raw = Text(payload, "turn_id");
-                        if (raw is not null && !ValidId(raw)) return Rejected("invalid-turn");
+                        if (raw is not null && !ValidId(raw))
+                            return Rejected("invalid-turn");
                         next = next with { Authorized = true, Turn = raw is null ? null : Scoped("turn", raw) };
                         Emit(CodexEffectKind.ContextUpdated, next.Turn);
                     }
                 }
-                else if (!next.Authorized) return new(CodexRowStatus.Ignored, [], "scope-unavailable");
+                else if (!next.Authorized)
+                    return new(CodexRowStatus.Ignored, [], "scope-unavailable");
                 else if (type == "event_msg" && Text(payload, "type") is "task_started" or "turn_started")
                 {
-                    if (!ValidId(Text(payload, "turn_id"))) return Rejected("invalid-turn");
+                    if (!ValidId(Text(payload, "turn_id")))
+                        return Rejected("invalid-turn");
                     next = next with { Turn = Scoped("turn", Text(payload, "turn_id")!) };
                     Emit(CodexEffectKind.TurnStarted, next.Turn, semantic: next.Turn.ToString());
                 }
                 else if (type == "event_msg" && Text(payload, "type") is "task_complete" or "turn_complete" or "turn_aborted")
                 {
                     var raw = Text(payload, "turn_id");
-                    if (raw is not null && !ValidId(raw)) return Rejected("invalid-turn");
+                    if (raw is not null && !ValidId(raw))
+                        return Rejected("invalid-turn");
                     var turn = raw is null ? next.Turn : Scoped("turn", raw);
                     var kind = Text(payload, "type") == "turn_aborted" ? CodexEffectKind.TurnInterrupted :
                         HasError(payload) ? CodexEffectKind.TurnFailed : CodexEffectKind.TurnCompleted;
@@ -133,18 +146,21 @@ public sealed class CodexAdapter : IDisposable
                         next.Pending.Remove(call.Key);
                     }
                     Emit(turn is null ? CodexEffectKind.Unknown : kind, turn, semantic: turn?.ToString());
-                    if (next.Turn == turn) next = next with { Turn = null };
+                    if (next.Turn == turn)
+                        next = next with { Turn = null };
                 }
                 else if ((type == "response_item" && Text(payload, "type") is "function_call" or "custom_tool_call") ||
                          (type == "event_msg" && Text(payload, "type") is "exec_command_begin" or "patch_apply_begin"))
                 {
-                    if (!ValidId(Text(payload, "call_id"))) return Rejected("invalid-call");
+                    if (!ValidId(Text(payload, "call_id")))
+                        return Rejected("invalid-call");
                     var call = Scoped("call", Text(payload, "call_id")!);
                     var turn = Turn(payload, next.Turn);
                     bool patch = Text(payload, "type") == "patch_apply_begin" || Text(payload, "name") == "apply_patch";
                     if (!next.Pending.ContainsKey(call.ToString()))
                     {
-                        if (next.Pending.Count >= MaxPendingCalls) throw new CodexCapacityException();
+                        if (next.Pending.Count >= MaxPendingCalls)
+                            throw new CodexCapacityException();
                         next.Pending.Add(call.ToString(), new(turn, patch));
                         Emit(patch ? CodexEffectKind.PatchStarted : CodexEffectKind.ToolStarted, turn, call, semantic: call.ToString());
                     }
@@ -152,7 +168,8 @@ public sealed class CodexAdapter : IDisposable
                 else if ((type == "response_item" && Text(payload, "type") is "function_call_output" or "custom_tool_call_output") ||
                          (type == "event_msg" && Text(payload, "type") is "exec_command_end" or "patch_apply_end"))
                 {
-                    if (!ValidId(Text(payload, "call_id"))) return Rejected("invalid-call");
+                    if (!ValidId(Text(payload, "call_id")))
+                        return Rejected("invalid-call");
                     var call = Scoped("call", Text(payload, "call_id")!);
                     next.Pending.TryGetValue(call.ToString(), out var prior);
                     var turn = prior?.Turn ?? Turn(payload, null);
@@ -166,14 +183,16 @@ public sealed class CodexAdapter : IDisposable
                     };
                     // An output with no structured status is not success. Retain context so a later
                     // exec/patch end can establish the result using explicit provider fields.
-                    if (success is not null) next.Pending.Remove(call.ToString());
+                    if (success is not null)
+                        next.Pending.Remove(call.ToString());
                     Emit(kind, turn, call, semantic: call.ToString());
                 }
                 else if (type == "response_item" && Text(payload, "type") is "message" or "reasoning" ||
                          type == "event_msg" && Text(payload, "type") is "agent_message" or "user_message" or
                              "agent_reasoning" or "agent_reasoning_raw_content" or "token_count")
                     return new(CodexRowStatus.Ignored, []);
-                else Emit(CodexEffectKind.Unknown, next.Turn);
+                else
+                    Emit(CodexEffectKind.Unknown, next.Turn);
                 state = next;
                 return new(CodexRowStatus.Accepted, effects.AsReadOnly());
             }
@@ -200,8 +219,10 @@ public sealed class CodexAdapter : IDisposable
     private AtlasId? Turn(JsonElement value, AtlasId? fallback)
     {
         var raw = Text(value, "turn_id");
-        if (raw is null || raw.Length == 0) return fallback;
-        if (!ValidId(raw)) throw new FormatException();
+        if (raw is null || raw.Length == 0)
+            return fallback;
+        if (!ValidId(raw))
+            throw new FormatException();
         return Scoped("turn", raw);
     }
     private AtlasId Scoped(string kind, string value) => Identity(kind, $"{providerSession:D}|{value}");
@@ -210,13 +231,17 @@ public sealed class CodexAdapter : IDisposable
     private bool OptionalSession(string? raw, out AtlasId? result)
     {
         result = null;
-        if (raw is null) return true;
-        if (!Guid.TryParseExact(raw, "D", out var id) || id == Guid.Empty || id == providerSession) return false;
-        result = Identity("session", id.ToString("D")); return true;
+        if (raw is null)
+            return true;
+        if (!Guid.TryParseExact(raw, "D", out var id) || id == Guid.Empty || id == providerSession)
+            return false;
+        result = Identity("session", id.ToString("D"));
+        return true;
     }
     internal bool InScope(string? cwd)
     {
-        if (cwd is null || cwd.Length > 4096 || !Path.IsPathFullyQualified(cwd)) return false;
+        if (cwd is null || cwd.Length > 4096 || !Path.IsPathFullyQualified(cwd))
+            return false;
         try
         {
             var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cwd));
@@ -254,10 +279,14 @@ public sealed class CodexAdapter : IDisposable
         if (value.ValueKind == JsonValueKind.Object)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var p in value.EnumerateObject()) if (!names.Add(p.Name) || !Unique(p.Value)) return false;
+            foreach (var p in value.EnumerateObject())
+            if (!names.Add(p.Name) || !Unique(p.Value))
+                return false;
         }
         else if (value.ValueKind == JsonValueKind.Array)
-            foreach (var item in value.EnumerateArray()) if (!Unique(item)) return false;
+            foreach (var item in value.EnumerateArray())
+            if (!Unique(item))
+                return false;
         return true;
     }
     private static CodexRow Rejected(string diagnostic) => new(CodexRowStatus.Rejected, [], diagnostic);

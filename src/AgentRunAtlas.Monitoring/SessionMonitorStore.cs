@@ -33,14 +33,16 @@ public sealed class SessionMonitorStore : IDisposable
         key = HMACSHA256.HashData(ownerKey, "atlas-session-monitor-v1"u8);
         this.commitProbe = commitProbe;
         connection = new SqliteConnectionStringBuilder { DataSource = privateDatabase, Pooling = false, DefaultTimeout = 5 }.ToString();
-        using var db = Open(); using var tx = db.BeginTransaction(deferred: false);
+        using var db = Open();
+        using var tx = db.BeginTransaction(deferred: false);
         using var schema = Command(db, tx, """
             CREATE TABLE IF NOT EXISTS monitor_session(scope TEXT PRIMARY KEY,payload BLOB NOT NULL,mac BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS monitor_feed(scope TEXT NOT NULL,feed TEXT NOT NULL,position INTEGER NOT NULL,mac BLOB NOT NULL,PRIMARY KEY(scope,feed));
             CREATE TABLE IF NOT EXISTS monitor_seen(scope TEXT NOT NULL,id TEXT NOT NULL,digest BLOB NOT NULL,PRIMARY KEY(scope,id));
             CREATE TABLE IF NOT EXISTS monitor_page(scope TEXT NOT NULL,feed TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,digest BLOB NOT NULL,PRIMARY KEY(scope,feed,start));
             """);
-        schema.ExecuteNonQuery(); tx.Commit();
+        schema.ExecuteNonQuery();
+        tx.Commit();
     }
 
     public long ReadPosition(SessionKey session, AtlasId feed)
@@ -48,7 +50,8 @@ public sealed class SessionMonitorStore : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            using var db = Open(); using var tx = db.BeginTransaction(deferred: true);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: true);
             long position = Position(db, tx, Scope(session), feed);
             _ = Load(db, tx, session, position > 0);
             return position;
@@ -60,7 +63,8 @@ public sealed class SessionMonitorStore : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            using var db = Open(); using var tx = db.BeginTransaction(deferred: true);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: true);
             return Load(db, tx, session);
         }
     }
@@ -71,7 +75,8 @@ public sealed class SessionMonitorStore : IDisposable
     public MonitorCommit Apply(MonitorPage page, DateTimeOffset observedAt, bool historical = false,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(page); ArgumentNullException.ThrowIfNull(page.Feed);
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(page.Feed);
         if (page.After < 0 || page.Next <= page.After || page.Events is null ||
             page.Events.Count > MaxEventsPerPage || observedAt == default)
             throw new ArgumentException("Bounded committed page with advancing position required.");
@@ -85,7 +90,8 @@ public sealed class SessionMonitorStore : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            using var db = Open(); using var tx = db.BeginTransaction(deferred: false);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: false);
             long position = Position(db, tx, scope, page.Feed);
             var state = Load(db, tx, page.Session, position > 0);
             if (position != page.After)
@@ -110,31 +116,39 @@ public sealed class SessionMonitorStore : IDisposable
                     ("$s", scope), ("$i", observation.Id.ToString()));
                 if (existing.ExecuteScalar() is byte[] previous)
                 {
-                    if (!Equal(previous, fingerprint)) throw new InvalidDataException("Conflicting monitor event identity.");
+                    if (!Equal(previous, fingerprint))
+                        throw new InvalidDataException("Conflicting monitor event identity.");
                     continue;
                 }
-                if (++seen > MaxEventsPerSession) throw new InvalidOperationException("Monitor event capacity reached.");
+                if (++seen > MaxEventsPerSession)
+                    throw new InvalidOperationException("Monitor event capacity reached.");
                 state = SessionProjection.Apply(state, page.Feed, observation, observedAt, historical);
                 using var remember = Command(db, tx, "INSERT INTO monitor_seen VALUES($s,$i,$d)",
                     ("$s", scope), ("$i", observation.Id.ToString()), ("$d", fingerprint));
                 remember.ExecuteNonQuery();
             }
             var payload = JsonSerializer.SerializeToUtf8Bytes(state);
-            if (payload.Length > MaxPayload) throw new InvalidOperationException("Monitor projection capacity reached.");
+            if (payload.Length > MaxPayload)
+                throw new InvalidOperationException("Monitor projection capacity reached.");
             using (var present = Command(db, tx, "SELECT 1 FROM monitor_session WHERE scope=$s", ("$s", scope)))
-            if (present.ExecuteScalar() is null && Count(db, tx, "SELECT count(*) FROM monitor_session", scope) >= MaxSessions)
-                throw new InvalidOperationException("Monitor session capacity reached.");
+                if (present.ExecuteScalar() is null && Count(db, tx, "SELECT count(*) FROM monitor_session", scope) >= MaxSessions)
+                    throw new InvalidOperationException("Monitor session capacity reached.");
             using (var save = Command(db, tx,
                 "INSERT INTO monitor_session VALUES($s,$p,$m) ON CONFLICT(scope) DO UPDATE SET payload=$p,mac=$m",
-                ("$s", scope), ("$p", payload), ("$m", Tag(scope, "state", payload)))) save.ExecuteNonQuery();
+                ("$s", scope), ("$p", payload), ("$m", Tag(scope, "state", payload))))
+                save.ExecuteNonQuery();
             using (var save = Command(db, tx,
                 "INSERT INTO monitor_feed VALUES($s,$f,$p,$m) ON CONFLICT(scope,feed) DO UPDATE SET position=$p,mac=$m",
                 ("$s", scope), ("$f", page.Feed.ToString()), ("$p", page.Next),
-                ("$m", PositionTag(scope, page.Feed, page.Next)))) save.ExecuteNonQuery();
+                ("$m", PositionTag(scope, page.Feed, page.Next))))
+                save.ExecuteNonQuery();
             using (var save = Command(db, tx, "INSERT INTO monitor_page VALUES($s,$f,$a,$e,$d)",
-                ("$s", scope), ("$f", page.Feed.ToString()), ("$a", page.After), ("$e", page.Next), ("$d", digest))) save.ExecuteNonQuery();
+                ("$s", scope), ("$f", page.Feed.ToString()), ("$a", page.After), ("$e", page.Next), ("$d", digest)))
+                save.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
-            commitProbe?.Invoke(false); tx.Commit(); commitProbe?.Invoke(true);
+            commitProbe?.Invoke(false);
+            tx.Commit();
+            commitProbe?.Invoke(true);
             return MonitorCommit.Applied;
         }
     }
@@ -146,10 +160,12 @@ public sealed class SessionMonitorStore : IDisposable
         using var row = query.ExecuteReader();
         if (!row.Read())
         {
-            if (required) throw new InvalidDataException("Monitor projection missing for committed position.");
+            if (required)
+                throw new InvalidDataException("Monitor projection missing for committed position.");
             return SessionProjectionState.Discovered(session);
         }
-        if (row.GetInt64(0) is < 1 or > MaxPayload) throw new InvalidDataException("Invalid monitor state size.");
+        if (row.GetInt64(0) is < 1 or > MaxPayload)
+            throw new InvalidDataException("Invalid monitor state size.");
         var payload = (byte[])row.GetValue(1);
         Authenticate((byte[])row.GetValue(2), Tag(scope, "state", payload));
         var state = JsonSerializer.Deserialize<SessionProjectionState>(payload) ?? throw new InvalidDataException("Missing monitor state.");
@@ -163,9 +179,11 @@ public sealed class SessionMonitorStore : IDisposable
         using var query = Command(db, tx, "SELECT position,mac FROM monitor_feed WHERE scope=$s AND feed=$f",
             ("$s", scope), ("$f", feed.ToString()));
         using var row = query.ExecuteReader();
-        if (!row.Read()) return 0;
+        if (!row.Read())
+            return 0;
         long position = row.GetInt64(0);
-        if (position <= 0) throw new InvalidDataException("Invalid monitor position.");
+        if (position <= 0)
+            throw new InvalidDataException("Invalid monitor position.");
         Authenticate((byte[])row.GetValue(1), PositionTag(scope, feed, position));
         return position;
     }
@@ -184,7 +202,8 @@ public sealed class SessionMonitorStore : IDisposable
     private byte[] Tag(string scope, string kind, ReadOnlySpan<byte> payload)
     {
         using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key);
-        hash.AppendData(Encoding.UTF8.GetBytes(scope + "|" + kind + "|")); hash.AppendData(payload);
+        hash.AppendData(Encoding.UTF8.GetBytes(scope + "|" + kind + "|"));
+        hash.AppendData(payload);
         return hash.GetHashAndReset();
     }
     private static bool Equal(byte[] a, byte[] b) => CryptographicOperations.FixedTimeEquals(a, b);
@@ -195,21 +214,27 @@ public sealed class SessionMonitorStore : IDisposable
         var db = new SqliteConnection(connection);
         try
         {
-            db.Open(); using var settings = db.CreateCommand();
+            db.Open();
+            using var settings = db.CreateCommand();
             settings.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;";
-            settings.ExecuteNonQuery(); return db;
+            settings.ExecuteNonQuery();
+            return db;
         }
         catch { db.Dispose(); throw; }
     }
     private static SqliteCommand Command(SqliteConnection db, SqliteTransaction tx, string sql,
         params (string Name, object Value)[] values)
     {
-        var cmd = db.CreateCommand(); cmd.Transaction = tx; cmd.CommandText = sql;
-        foreach (var (name, value) in values) cmd.Parameters.AddWithValue(name, value);
+        var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        foreach (var (name, value) in values)
+            cmd.Parameters.AddWithValue(name, value);
         return cmd;
     }
     public void Dispose()
     {
-        lock (gate) { if (disposed) return; disposed = true; CryptographicOperations.ZeroMemory(key); }
+        lock (gate)
+        { if (disposed) return; disposed = true; CryptographicOperations.ZeroMemory(key); }
     }
 }

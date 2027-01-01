@@ -31,15 +31,20 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
         string approvedWorkingRoot, ReadOnlySpan<byte> ownerKey)
     {
         using var adapter = new CodexAdapter(device, project, providerThread, approvedWorkingRoot, ownerKey);
-        if (!Path.IsPathFullyQualified(database)) throw new ArgumentException("Private absolute database required.");
-        this.device = device; this.project = project; thread = providerThread; Session = adapter.Session;
+        if (!Path.IsPathFullyQualified(database))
+            throw new ArgumentException("Private absolute database required.");
+        this.device = device;
+        this.project = project;
+        thread = providerThread;
+        Session = adapter.Session;
         approvedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(approvedWorkingRoot));
         this.ownerKey = ownerKey.ToArray();
         macKey = HMACSHA256.HashData(ownerKey, "atlas-codex-journal-v1"u8);
         scope = $"{device}|{project}|{Session.SessionId}";
         binding = Convert.ToHexString(Tag("binding", Encoding.UTF8.GetBytes(approvedRoot)));
         connectionString = new SqliteConnectionStringBuilder { DataSource = database, Pooling = false, DefaultTimeout = 5 }.ToString();
-        using var db = Open(); using var tx = db.BeginTransaction(deferred: false);
+        using var db = Open();
+        using var tx = db.BeginTransaction(deferred: false);
         using var schema = Command(db, tx, """
             CREATE TABLE IF NOT EXISTS codex_context(scope TEXT PRIMARY KEY,binding TEXT NOT NULL,payload BLOB NOT NULL,mac BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS codex_cursor(scope TEXT NOT NULL,generation TEXT NOT NULL,position INTEGER NOT NULL,discarding INTEGER NOT NULL,mac BLOB NOT NULL,PRIMARY KEY(scope,generation));
@@ -49,7 +54,8 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
             CREATE TABLE IF NOT EXISTS codex_effect(sequence INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,id TEXT NOT NULL,payload BLOB NOT NULL,mac BLOB NOT NULL,UNIQUE(scope,id));
             CREATE INDEX IF NOT EXISTS codex_effect_scope_sequence ON codex_effect(scope,sequence);
             """);
-        schema.ExecuteNonQuery(); tx.Commit();
+        schema.ExecuteNonQuery();
+        tx.Commit();
     }
 
     public LogCursor ReadCursor(AtlasId generation)
@@ -57,7 +63,8 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            using var db = Open(); return Cursor(db, null, generation);
+            using var db = Open();
+            return Cursor(db, null, generation);
         }
     }
 
@@ -72,7 +79,8 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
         long expected = batch.PreviousCursor.Offset;
         foreach (var range in ranges)
         {
-            if (range.Start != expected || range.End <= range.Start) throw new InvalidDataException("Noncontiguous source coverage.");
+            if (range.Start != expected || range.End <= range.Start)
+                throw new InvalidDataException("Noncontiguous source coverage.");
             expected = range.End;
         }
         if (expected != batch.ProposedCursor.Offset || expected - batch.PreviousCursor.Offset > 16 * 1024 * 1024)
@@ -81,10 +89,12 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            if (ranges.Length == 0) return ValueTask.CompletedTask;
+            if (ranges.Length == 0)
+                return ValueTask.CompletedTask;
             var generation = batch.ProposedCursor.Generation;
             var digest = Fingerprint(batch);
-            using var db = Open(); using var tx = db.BeginTransaction(deferred: false);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: false);
             var current = Cursor(db, tx, generation);
             if (current != batch.PreviousCursor)
             {
@@ -118,7 +128,8 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
                         remember.ExecuteNonQuery();
                     }
                 }
-                else result = adapter.Gap(generation, range.Start);
+                else
+                    result = adapter.Gap(generation, range.Start);
                 // A malformed provider row may hide a context transition. Keep an explicit gap
                 // and clear pending attribution rather than carrying stale tool/turn context.
                 if (result.Status == CodexRowStatus.Rejected && result.Effects.Count == 0)
@@ -138,18 +149,22 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
                 receipt.ExecuteNonQuery();
             }
             var state = JsonSerializer.SerializeToUtf8Bytes(adapter.Snapshot());
-            if (state.Length > MaxStateBytes) throw new InvalidOperationException("Codex context capacity reached.");
+            if (state.Length > MaxStateBytes)
+                throw new InvalidOperationException("Codex context capacity reached.");
             using (var save = Command(db, tx,
                 "INSERT INTO codex_context(scope,binding,payload,mac) VALUES($s,$b,$p,$m) ON CONFLICT(scope) DO UPDATE SET payload=$p,mac=$m",
-                ("$s", scope), ("$b", binding), ("$p", state), ("$m", Tag("state|" + binding, state)))) save.ExecuteNonQuery();
+                ("$s", scope), ("$b", binding), ("$p", state), ("$m", Tag("state|" + binding, state))))
+                save.ExecuteNonQuery();
             var proposed = batch.ProposedCursor;
             using (var save = Command(db, tx,
                 "INSERT INTO codex_cursor(scope,generation,position,discarding,mac) VALUES($s,$g,$p,$d,$m) ON CONFLICT(scope,generation) DO UPDATE SET position=$p,discarding=$d,mac=$m",
                 ("$s", scope), ("$g", generation.ToString()), ("$p", proposed.Offset), ("$d", proposed.DiscardingOversizedRecord ? 1 : 0),
-                ("$m", CursorTag(proposed)))) save.ExecuteNonQuery();
+                ("$m", CursorTag(proposed))))
+                save.ExecuteNonQuery();
             using (var save = Command(db, tx,
                 "INSERT INTO codex_batch(scope,generation,start,end,digest) VALUES($s,$g,$a,$b,$d)",
-                ("$s", scope), ("$g", generation.ToString()), ("$a", batch.PreviousCursor.Offset), ("$b", proposed.Offset), ("$d", digest))) save.ExecuteNonQuery();
+                ("$s", scope), ("$g", generation.ToString()), ("$a", batch.PreviousCursor.Offset), ("$b", proposed.Offset), ("$d", digest)))
+                save.ExecuteNonQuery();
             cancellationToken.ThrowIfCancellationRequested();
             tx.Commit();
             return ValueTask.CompletedTask;
@@ -158,28 +173,36 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
 
     public CodexEffectPage ReadEffects(long afterSequence = 0, int limit = 128)
     {
-        if (afterSequence < 0 || limit is < 1 or > 128) throw new ArgumentOutOfRangeException(nameof(limit));
+        if (afterSequence < 0 || limit is < 1 or > 128)
+            throw new ArgumentOutOfRangeException(nameof(limit));
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            using var db = Open(); using var tx = db.BeginTransaction(deferred: true);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: true);
             using var high = Command(db, tx, "SELECT coalesce(max(sequence),0) FROM codex_effect WHERE scope=$s", ("$s", scope));
             var watermark = Convert.ToInt64(high.ExecuteScalar());
             using var adapter = new CodexAdapter(device, project, thread, approvedRoot, ownerKey);
             LoadState(db, tx, adapter, watermark > 0);
-            if (afterSequence > watermark) throw new ArgumentOutOfRangeException(nameof(afterSequence));
+            if (afterSequence > watermark)
+                throw new ArgumentOutOfRangeException(nameof(afterSequence));
             using var query = Command(db, tx,
                 "SELECT sequence,id,length(payload),payload,mac FROM codex_effect WHERE scope=$s AND sequence>$a AND sequence<=$h ORDER BY sequence LIMIT $l",
                 ("$s", scope), ("$a", afterSequence), ("$h", watermark), ("$l", limit));
-            using var rows = query.ExecuteReader(); var effects = new List<CommittedCodexEffect>(); long next = afterSequence;
+            using var rows = query.ExecuteReader();
+            var effects = new List<CommittedCodexEffect>();
+            long next = afterSequence;
             while (rows.Read())
             {
-                if (rows.GetInt64(2) is < 1 or > 2048) throw new InvalidDataException("Invalid effect size.");
+                if (rows.GetInt64(2) is < 1 or > 2048)
+                    throw new InvalidDataException("Invalid effect size.");
                 var payload = (byte[])rows.GetValue(3);
                 Authenticate((byte[])rows.GetValue(4), Tag("effect|" + rows.GetString(1), payload));
                 var effect = JsonSerializer.Deserialize<CodexEffect>(payload) ?? throw new InvalidDataException("Missing effect.");
-                if (effect.Id.ToString() != rows.GetString(1) || !Enum.IsDefined(effect.Kind)) throw new InvalidDataException("Invalid effect identity.");
-                next = rows.GetInt64(0); effects.Add(new(next, effect));
+                if (effect.Id.ToString() != rows.GetString(1) || !Enum.IsDefined(effect.Kind))
+                    throw new InvalidDataException("Invalid effect identity.");
+                next = rows.GetInt64(0);
+                effects.Add(new(next, effect));
             }
             return new(watermark, next, effects.AsReadOnly());
         }
@@ -189,7 +212,8 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
     {
         using var query = Command(db, tx, "SELECT binding,length(payload),payload,mac FROM codex_context WHERE scope=$s", ("$s", scope));
         using var row = query.ExecuteReader();
-        if (!row.Read()) { if (required) throw new InvalidDataException("Context missing for cursor."); return; }
+        if (!row.Read())
+        { if (required) throw new InvalidDataException("Context missing for cursor."); return; }
         if (row.GetString(0) != binding || row.GetInt64(1) is < 1 or > MaxStateBytes)
             throw new InvalidDataException("Codex context binding rejected.");
         var payload = (byte[])row.GetValue(2);
@@ -201,18 +225,23 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
         using var query = Command(db, tx, "SELECT position,discarding,mac FROM codex_cursor WHERE scope=$s AND generation=$g",
             ("$s", scope), ("$g", generation.ToString()));
         using var row = query.ExecuteReader();
-        if (!row.Read()) return new(generation);
-        if (row.GetInt64(0) < 0 || row.GetInt64(1) is < 0 or > 1) throw new InvalidDataException("Invalid cursor.");
+        if (!row.Read())
+            return new(generation);
+        if (row.GetInt64(0) < 0 || row.GetInt64(1) is < 0 or > 1)
+            throw new InvalidDataException("Invalid cursor.");
         var result = new LogCursor(generation, row.GetInt64(0), row.GetInt64(1) == 1);
-        Authenticate((byte[])row.GetValue(2), CursorTag(result)); return result;
+        Authenticate((byte[])row.GetValue(2), CursorTag(result));
+        return result;
     }
     private byte[] Fingerprint(LogReadBatch batch)
     {
         using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey);
         void Part(ReadOnlySpan<byte> bytes)
         {
-            Span<byte> length = stackalloc byte[4]; BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
-            hash.AppendData(length); hash.AppendData(bytes);
+            Span<byte> length = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
+            hash.AppendData(length);
+            hash.AppendData(bytes);
         }
         Part(Encoding.UTF8.GetBytes(scope));
         Part(JsonSerializer.SerializeToUtf8Bytes(new { batch.PreviousCursor, batch.ProposedCursor, batch.Problems }));
@@ -224,7 +253,9 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
     private byte[] Tag(string kind, ReadOnlySpan<byte> payload)
     {
         using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey);
-        hash.AppendData(Encoding.UTF8.GetBytes(scope + "|" + kind + "|")); hash.AppendData(payload); return hash.GetHashAndReset();
+        hash.AppendData(Encoding.UTF8.GetBytes(scope + "|" + kind + "|"));
+        hash.AppendData(payload);
+        return hash.GetHashAndReset();
     }
     private static bool Equal(byte[] left, byte[] right) => CryptographicOperations.FixedTimeEquals(left, right);
     private static void Authenticate(byte[] actual, byte[] expected)
@@ -234,21 +265,27 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
         var db = new SqliteConnection(connectionString);
         try
         {
-            db.Open(); using var settings = db.CreateCommand();
+            db.Open();
+            using var settings = db.CreateCommand();
             settings.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;";
-            settings.ExecuteNonQuery(); return db;
+            settings.ExecuteNonQuery();
+            return db;
         }
         catch { db.Dispose(); throw; }
     }
     private static SqliteCommand Command(SqliteConnection db, SqliteTransaction? tx, string sql, params (string Name, object Value)[] parameters)
     {
-        var command = db.CreateCommand(); command.Transaction = tx; command.CommandText = sql;
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        var command = db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
         return command;
     }
     private sealed record Range(long Start, long End, LogRecord? Record, LogProblemKind? Problem);
     public void Dispose()
     {
-        lock (gate) { if (disposed) return; disposed = true; CryptographicOperations.ZeroMemory(ownerKey); CryptographicOperations.ZeroMemory(macKey); }
+        lock (gate)
+        { if (disposed) return; disposed = true; CryptographicOperations.ZeroMemory(ownerKey); CryptographicOperations.ZeroMemory(macKey); }
     }
 }

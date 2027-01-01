@@ -12,18 +12,27 @@ public sealed class EventTests
 {
     private static AgentEventDto Fixture() => new()
     {
-        SchemaMajor = 1, SchemaMinor = 0,
+        SchemaMajor = 1,
+        SchemaMinor = 0,
         Identity = new EventReferenceDto
         {
             Scope = new SessionScopeDto
             {
-                DeviceId = Device.ToString(), ProjectId = Project.ToString(),
-                Provider = "codex-cli", SessionId = Session.ToString()
+                DeviceId = Device.ToString(),
+                ProjectId = Project.ToString(),
+                Provider = "codex-cli",
+                SessionId = Session.ToString()
             },
-            SourceId = Other.ToString(), Position = 42
+            SourceId = Other.ToString(),
+            Position = 42
         },
-        Kind = "session.started", OccurredAt = Time, IngestedAt = Time.AddSeconds(1),
-        SourceTime = "provider", Evidence = "reported", Confidence = 0.75, Privacy = "metadata-only"
+        Kind = "session.started",
+        OccurredAt = Time,
+        IngestedAt = Time.AddSeconds(1),
+        SourceTime = "provider",
+        Evidence = "reported",
+        Confidence = 0.75,
+        Privacy = "metadata-only"
     };
 
     [Fact]
@@ -98,9 +107,13 @@ public sealed class EventTests
         var fixture = Fixture();
         var result = EventNormalizer.FromContract(fixture with
         {
-            Kind = "tool.started", RunId = Device.ToString(), TurnId = Project.ToString(),
-            ToolId = Session.ToString(), CallId = Other.ToString(),
-            Correlation = fixture.Identity with { Position = 40 }, Causation = fixture.Identity with { Position = 41 }
+            Kind = "tool.started",
+            RunId = Device.ToString(),
+            TurnId = Project.ToString(),
+            ToolId = Session.ToString(),
+            CallId = Other.ToString(),
+            Correlation = fixture.Identity with { Position = 40 },
+            Causation = fixture.Identity with { Position = 41 }
         });
         Assert.True(result.Accepted);
         var value = result.Event!;

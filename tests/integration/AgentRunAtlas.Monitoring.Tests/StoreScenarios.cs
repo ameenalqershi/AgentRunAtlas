@@ -25,15 +25,20 @@ public sealed partial class StoreScenarios : IDisposable
         {
             Sql("CREATE TRIGGER reject_monitor BEFORE INSERT ON monitor_feed BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
             Assert.Throws<SqliteException>(() => store.Apply(page, Now));
-            Assert.Equal(0, store.ReadPosition(session, feed)); Assert.Empty(store.ReadState(session).Work);
+            Assert.Equal(0, store.ReadPosition(session, feed));
+            Assert.Empty(store.ReadState(session).Work);
             Sql("DROP TRIGGER reject_monitor;");
         }
-        using var first = Open(); using var second = Open();
+        using var first = Open();
+        using var second = Open();
         using var barrier = new ManualResetEventSlim();
         var tasks = new[] { first, second }.Select(store => Task.Run(() => { barrier.Wait(); return store.Apply(page, Now); })).ToArray();
-        barrier.Set(); var results = await Task.WhenAll(tasks);
-        Assert.Contains(MonitorCommit.Applied, results); Assert.Contains(MonitorCommit.Replayed, results);
-        Assert.Equal(1, first.ReadPosition(session, feed)); Assert.Single(first.ReadState(session).Work);
+        barrier.Set();
+        var results = await Task.WhenAll(tasks);
+        Assert.Contains(MonitorCommit.Applied, results);
+        Assert.Contains(MonitorCommit.Replayed, results);
+        Assert.Equal(1, first.ReadPosition(session, feed));
+        Assert.Single(first.ReadState(session).Work);
         // Duplicates from another authorized feed are consumed without refreshing activity.
         var copy = page with { Feed = Id() };
         first.Apply(copy, Now.AddHours(1));
@@ -78,8 +83,10 @@ public sealed partial class StoreScenarios : IDisposable
     [Fact]
     public void Cancellation_capacity_and_invalid_relationship_do_not_advance_the_consumer()
     {
-        using var store = Open(); var page = Start();
-        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        using var store = Open();
+        var page = Start();
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() => store.Apply(page, Now, cancellationToken: cancelled.Token));
         Assert.Equal(0, store.ReadPosition(session, feed));
         var full = new MonitorPage(session, feed, 0, 512, Enumerable.Range(0, 512)
@@ -88,7 +95,8 @@ public sealed partial class StoreScenarios : IDisposable
         var before = JsonSerializer.Serialize(store.ReadState(session));
         Assert.Throws<InvalidOperationException>(() => store.Apply(new(session, feed, 512, 513,
             [new(Id(), MonitorSignal.TurnStarted, TurnId: Id())]), Now));
-        Assert.Equal(512, store.ReadPosition(session, feed)); Assert.Equal(before, JsonSerializer.Serialize(store.ReadState(session)));
+        Assert.Equal(512, store.ReadPosition(session, feed));
+        Assert.Equal(before, JsonSerializer.Serialize(store.ReadState(session)));
         var foreign = new SessionKey(session.DeviceId, Id(), session.Provider, Id());
         Assert.Throws<ArgumentException>(() => store.Apply(new(session, feed, 512, 513,
             [new(Id(), MonitorSignal.SessionObserved, Parent: foreign)]), Now));
@@ -98,7 +106,10 @@ public sealed partial class StoreScenarios : IDisposable
     private void Sql(string sql)
     {
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Database, Pooling = false }.ToString());
-        db.Open(); using var command = db.CreateCommand(); command.CommandText = sql; command.ExecuteNonQuery();
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
     }
     public void Dispose() => Directory.Delete(directory, true);
 }

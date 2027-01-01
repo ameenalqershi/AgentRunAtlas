@@ -41,7 +41,8 @@ public sealed class SourcePathTests : IDisposable
         var link = Path.Combine(root, "link");
         // Windows symlink creation requires developer mode or privilege; do not silently
         // count an unavailable capability as a verified symlink test.
-        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Run on Unix; Windows junction coverage is pending.");
+        if (OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Run on Unix; Windows junction coverage is pending.");
         File.CreateSymbolicLink(link, target);
         Assert.False(SourcePathPreflight.IsCandidate(root, "link"));
         Directory.CreateDirectory(Path.Combine(root, "sub"));
@@ -63,19 +64,19 @@ public sealed class SourcePathTests : IDisposable
     [InlineData("bad.")]
     [InlineData("bad?name")]
     public void RejectAdditionalReservedAndMalformedSegments(string segment)
-        =>Assert.False(SourcePathPreflight.IsCandidate(root,segment));
+        => Assert.False(SourcePathPreflight.IsCandidate(root, segment));
 
     [Fact]
     public void SimilarNonDeviceNamesCanBeCandidates()
     {
-        foreach(var name in new[]{"COMa","LPTa","ABC1","ordinary"})
+        foreach (var name in new[] { "COMa", "LPTa", "ABC1", "ordinary" })
         {
-            File.WriteAllText(Path.Combine(root,name),"fixture");
-            Assert.True(SourcePathPreflight.IsCandidate(root,name));
+            File.WriteAllText(Path.Combine(root, name), "fixture");
+            Assert.True(SourcePathPreflight.IsCandidate(root, name));
         }
-        Assert.False(SourcePathPreflight.IsCandidate(root,new string('a',256)));
-        Assert.False(SourcePathPreflight.IsCandidate(root,"ordinary/child"));
-        Assert.False(SourcePathPreflight.IsCandidate(root+"\0","ordinary"));
+        Assert.False(SourcePathPreflight.IsCandidate(root, new string('a', 256)));
+        Assert.False(SourcePathPreflight.IsCandidate(root, "ordinary/child"));
+        Assert.False(SourcePathPreflight.IsCandidate(root + "\0", "ordinary"));
     }
     public void Dispose() => Directory.Delete(root, true);
 }

@@ -18,13 +18,15 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(generation);
         ArgumentNullException.ThrowIfNull(cursor);
-        if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("A readable, seekable stream is required.", nameof(stream));
+        if (!stream.CanRead || !stream.CanSeek)
+            throw new ArgumentException("A readable, seekable stream is required.", nameof(stream));
         cancellationToken.ThrowIfCancellationRequested();
         var snapshotLength = stream.Length;
         var active = cursor.Generation == generation ? cursor : new LogCursor(generation);
         var problems = new List<LogReadProblem>();
         var records = new List<LogRecord>();
-        if (active != cursor) problems.Add(new(LogProblemKind.SourceRotated, cursor.Offset, cursor.Offset));
+        if (active != cursor)
+            problems.Add(new(LogProblemKind.SourceRotated, cursor.Offset, cursor.Offset));
         if (active.Offset > snapshotLength)
             return new(cursor, cursor, [], [new(LogProblemKind.Truncated, snapshotLength, active.Offset)],
                 0, false, true, requiresNewGeneration: true);
@@ -55,7 +57,8 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
                 position++;
                 if (discarding)
                 {
-                    if (value != (byte)'\n') continue;
+                    if (value != (byte)'\n')
+                        continue;
                     problems.Add(new(LogProblemKind.RecordTooLarge, gapStart, position));
                     discarding = false;
                     lineStart = safeOffset = position;
@@ -65,8 +68,10 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
                 {
                     var payloadLength = lineLength > 0 && lineBuffer[lineLength - 1] == (byte)'\r' ? lineLength - 1 : lineLength;
                     var problem = ValidateRecord(lineBuffer.AsSpan(0, payloadLength));
-                    if (problem is { } kind) problems.Add(new(kind, lineStart, position));
-                    else records.Add(new LogRecord(lineStart, position, lineBuffer.AsSpan(0, payloadLength).ToArray()));
+                    if (problem is { } kind)
+                        problems.Add(new(kind, lineStart, position));
+                    else
+                        records.Add(new LogRecord(lineStart, position, lineBuffer.AsSpan(0, payloadLength).ToArray()));
                     lineLength = 0;
                     lineStart = safeOffset = position;
                     handledLines++;
@@ -103,19 +108,23 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(committer);
         var batch = await ReadBatchAsync(stream, generation, cursor, cancellationToken);
-        if (batch.RequiresNewGeneration) throw new SourceGenerationRequiredException();
-        if (batch.ProposedCursor == cursor && batch.Problems.Count == 0) return cursor;
+        if (batch.RequiresNewGeneration)
+            throw new SourceGenerationRequiredException();
+        if (batch.ProposedCursor == cursor && batch.Problems.Count == 0)
+            return cursor;
         await committer.CommitAsync(batch, cancellationToken);
         return batch.ProposedCursor;
     }
 
     private static LogProblemKind? ValidateRecord(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.IsEmpty) return LogProblemKind.EmptyRecord;
+        if (utf8.IsEmpty)
+            return LogProblemKind.EmptyRecord;
         try
         {
             var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = 32 });
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return LogProblemKind.InvalidJson;
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                return LogProblemKind.InvalidJson;
             var propertyNames = new Stack<HashSet<string>>();
             propertyNames.Push(new(StringComparer.Ordinal));
             while (reader.Read())
@@ -129,7 +138,8 @@ public sealed class IncrementalJsonlReader(JsonlReaderOptions? options = null)
                         propertyNames.Pop();
                         break;
                     case JsonTokenType.PropertyName:
-                        if (!propertyNames.Peek().Add(reader.GetString()!)) return LogProblemKind.InvalidJson;
+                        if (!propertyNames.Peek().Add(reader.GetString()!))
+                            return LogProblemKind.InvalidJson;
                         break;
                     case JsonTokenType.String:
                         _ = reader.GetString();

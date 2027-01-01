@@ -42,7 +42,8 @@ public sealed record EventKey
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(sourceId);
-        if (position < 0) throw new ArgumentOutOfRangeException(nameof(position));
+        if (position < 0)
+            throw new ArgumentOutOfRangeException(nameof(position));
         (Session, SourceId, Position) = (session, sourceId, position);
     }
 
@@ -60,7 +61,8 @@ public sealed record EventTimes
 
     public EventTimes(DateTimeOffset? occurredAt, DateTimeOffset ingestedAt, SourceTimeKind sourceKind)
     {
-        if (!Enum.IsDefined(sourceKind)) throw new ArgumentOutOfRangeException(nameof(sourceKind));
+        if (!Enum.IsDefined(sourceKind))
+            throw new ArgumentOutOfRangeException(nameof(sourceKind));
         if ((occurredAt is null) != (sourceKind == SourceTimeKind.Unknown))
             throw new ArgumentException("Source timestamp and its provenance must agree.");
         OccurredAt = occurredAt is { } timestamp ? Lifecycle.Timestamp(timestamp) : null;
@@ -79,7 +81,8 @@ public sealed record EventEvidence
 
     public EventEvidence(EvidenceKind kind, double? confidence = null)
     {
-        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (!Enum.IsDefined(kind))
+            throw new ArgumentOutOfRangeException(nameof(kind));
         if (confidence is { } value && (!double.IsFinite(value) || value is < 0 or > 1))
             throw new ArgumentOutOfRangeException(nameof(confidence));
         if (kind == EvidenceKind.Unknown && confidence is not null)
@@ -111,14 +114,16 @@ public sealed record AgentEvent
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(times);
         ArgumentNullException.ThrowIfNull(evidence);
-        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (!Enum.IsDefined(kind))
+            throw new ArgumentOutOfRangeException(nameof(kind));
         if (run is not null && run.Session != key.Session || turn is not null && turn.Run != run
             || toolCall is not null && toolCall.Turn != turn)
             throw new ArgumentException("Event context must belong to the same session, run and turn.");
         if (correlation is not null && correlation.Session != key.Session
             || causation is not null && causation.Session != key.Session)
             throw new ArgumentException("Event links cannot cross session boundaries.");
-        if (causation == key) throw new ArgumentException("An event cannot cause itself.");
+        if (causation == key)
+            throw new ArgumentException("An event cannot cause itself.");
         if (kind is EventKind.RunStarted or EventKind.RunCompleted or EventKind.RunFailed && run is null)
             throw new ArgumentException("A run event requires run identity.");
         if (kind is EventKind.TurnStarted or EventKind.TurnCompleted && turn is null)

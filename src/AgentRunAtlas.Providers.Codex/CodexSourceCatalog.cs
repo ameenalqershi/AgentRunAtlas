@@ -27,9 +27,13 @@ public sealed class CodexSourceCatalog : IDisposable
         AtlasId project, ReadOnlySpan<byte> ownerKey)
     {
         using var validation = new CodexAdapter(device, project, Guid.NewGuid(), approvedWorkingRoot, ownerKey);
-        if (!Path.IsPathFullyQualified(authorizedSessionsRoot)) throw new ArgumentException("Authorized sessions root required.");
-        root = Path.GetFullPath(authorizedSessionsRoot); workingRoot = approvedWorkingRoot;
-        this.device = device; this.project = project; key = ownerKey.ToArray();
+        if (!Path.IsPathFullyQualified(authorizedSessionsRoot))
+            throw new ArgumentException("Authorized sessions root required.");
+        root = Path.GetFullPath(authorizedSessionsRoot);
+        workingRoot = approvedWorkingRoot;
+        this.device = device;
+        this.project = project;
+        key = ownerKey.ToArray();
         pinned = new(root);
     }
 
@@ -40,7 +44,9 @@ public sealed class CodexSourceCatalog : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            var found = new Dictionary<AtlasId, Entry>(); int examined = 0, rejected = 0; bool complete = true;
+            var found = new Dictionary<AtlasId, Entry>();
+            int examined = 0, rejected = 0;
+            bool complete = true;
             for (int day = first.DayNumber; day <= last.DayNumber && complete; day++)
             {
                 var relativeDirectory = DateOnly.FromDayNumber(day).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
@@ -51,17 +57,21 @@ public sealed class CodexSourceCatalog : IDisposable
                     foreach (var part in relativeDirectory.Split('/'))
                     {
                         directory = Path.Combine(directory, part);
-                        if (!Directory.Exists(directory)) { exists = false; break; }
+                        if (!Directory.Exists(directory))
+                        { exists = false; break; }
                         if ((File.GetAttributes(directory) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
                             throw new UnauthorizedAccessException("Linked date directories are not supported.");
                     }
-                    if (!exists) continue;
+                    if (!exists)
+                        continue;
                     foreach (var path in Directory.EnumerateFileSystemEntries(directory))
                     {
-                        if (examined >= entryBudget || found.Count >= sourceBudget) { complete = false; break; }
+                        if (examined >= entryBudget || found.Count >= sourceBudget)
+                        { complete = false; break; }
                         examined++;
                         var name = Path.GetFileName(path);
-                        if (!name.StartsWith("rollout-", StringComparison.Ordinal) || !name.EndsWith(".jsonl", StringComparison.Ordinal)) continue;
+                        if (!name.StartsWith("rollout-", StringComparison.Ordinal) || !name.EndsWith(".jsonl", StringComparison.Ordinal))
+                            continue;
                         var relative = relativeDirectory + "/" + name;
                         try
                         {
@@ -134,16 +144,19 @@ public sealed class CodexSourceCatalog : IDisposable
     private Entry Get(AtlasId id) => entries.TryGetValue(id, out var entry) ? entry : throw new UnauthorizedAccessException("Source not discovered.");
     private static byte[] ReadHeader(Stream stream)
     {
-        var buffer = new byte[CodexAdapter.MaxRowBytes + 1]; int length = 0;
+        var buffer = new byte[CodexAdapter.MaxRowBytes + 1];
+        int length = 0;
         while (length < buffer.Length)
         {
             int count = stream.Read(buffer.AsSpan(length, Math.Min(4096, buffer.Length - length)));
-            if (count == 0) break;
+            if (count == 0)
+                break;
             int lf = buffer.AsSpan(length, count).IndexOf((byte)'\n');
             if (lf >= 0)
             {
                 int end = length + lf;
-                if (end > 0 && buffer[end - 1] == '\r') end--;
+                if (end > 0 && buffer[end - 1] == '\r')
+                    end--;
                 return buffer.AsSpan(0, end).ToArray();
             }
             length += count;
@@ -152,6 +165,7 @@ public sealed class CodexSourceCatalog : IDisposable
     }
     public void Dispose()
     {
-        lock (gate) { if (disposed) return; disposed = true; entries.Clear(); pinned.Dispose(); CryptographicOperations.ZeroMemory(key); }
+        lock (gate)
+        { if (disposed) return; disposed = true; entries.Clear(); pinned.Dispose(); CryptographicOperations.ZeroMemory(key); }
     }
 }

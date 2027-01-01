@@ -20,7 +20,7 @@ public sealed partial class ProviderScenarios : IDisposable
     private CodexAdapter Adapter() => new(device, project, thread, directory, key);
     private byte[] Meta(Guid? id = null) => Row("session_meta", new { id = id ?? thread, cwd = directory });
     private static byte[] Row(string type, object payload) => JsonSerializer.SerializeToUtf8Bytes(new
-        { timestamp = "2026-12-12T12:00:00Z", type, payload });
+    { timestamp = "2026-12-12T12:00:00Z", type, payload });
 
     [Fact]
     public void Tool_failure_patch_and_interruption_remain_reported_metadata()
@@ -46,9 +46,16 @@ public sealed partial class ProviderScenarios : IDisposable
     [Fact]
     public void Parent_identity_is_stable_but_fork_and_foreign_project_are_separate()
     {
-        using var adapter = Adapter(); var parent = Guid.NewGuid(); var fork = Guid.NewGuid();
-        var row = Row("session_meta", new { id = thread, cwd = directory, forked_from_id = fork,
-            source = new { subagent = new { thread_spawn = new { parent_thread_id = parent, depth = 1 } } } });
+        using var adapter = Adapter();
+        var parent = Guid.NewGuid();
+        var fork = Guid.NewGuid();
+        var row = Row("session_meta", new
+        {
+            id = thread,
+            cwd = directory,
+            forked_from_id = fork,
+            source = new { subagent = new { thread_spawn = new { parent_thread_id = parent, depth = 1 } } }
+        });
         var effect = Assert.Single(adapter.Read(row, generation, 0).Effects);
         using var parentAdapter = new CodexAdapter(device, project, parent, directory, key);
         Assert.Equal(parentAdapter.Session.SessionId, effect.ParentSessionId);
@@ -66,26 +73,36 @@ public sealed partial class ProviderScenarios : IDisposable
     [Fact]
     public void Discovery_resumes_same_thread_across_dates_and_rejects_replaced_file()
     {
-        var sessions = Path.Combine(directory, "sessions"); Directory.CreateDirectory(sessions);
+        var sessions = Path.Combine(directory, "sessions");
+        Directory.CreateDirectory(sessions);
         string Write(int day)
         {
-            var folder = Path.Combine(sessions, "2026", "12", day.ToString("D2")); Directory.CreateDirectory(folder);
+            var folder = Path.Combine(sessions, "2026", "12", day.ToString("D2"));
+            Directory.CreateDirectory(folder);
             var file = Path.Combine(folder, $"rollout-2026-12-{day:D2}T12-00-00-{Guid.NewGuid():D}.jsonl");
-            File.WriteAllBytes(file, [.. Meta(), (byte)'\n']); return file;
+            File.WriteAllBytes(file, [.. Meta(), (byte)'\n']);
+            return file;
         }
-        var one = Write(11); _ = Write(12);
+        var one = Write(11);
+        _ = Write(12);
         using var catalog = new CodexSourceCatalog(sessions, directory, device, project, key);
         var discovered = catalog.Discover(new(2026, 12, 11), new(2026, 12, 12));
-        Assert.True(discovered.Complete); Assert.Equal(2, discovered.Sources.Count);
+        Assert.True(discovered.Complete);
+        Assert.Equal(2, discovered.Sources.Count);
         Assert.Single(discovered.Sources.Select(x => x.Session).Distinct());
-        foreach (var source in discovered.Sources) { using var stream = catalog.OpenRead(source.Generation); Assert.Equal(0, stream.Position); }
-        File.Move(one, one + ".old"); File.WriteAllBytes(one, [.. Meta(), (byte)'\n']);
+        foreach (var source in discovered.Sources)
+        { using var stream = catalog.OpenRead(source.Generation); Assert.Equal(0, stream.Position); }
+        File.Move(one, one + ".old");
+        File.WriteAllBytes(one, [.. Meta(), (byte)'\n']);
         var failures = 0;
         foreach (var source in discovered.Sources)
-            try { using var stream = catalog.OpenRead(source.Generation); } catch (UnauthorizedAccessException) { failures++; }
+            try
+            { using var stream = catalog.OpenRead(source.Generation); }
+            catch (UnauthorizedAccessException) { failures++; }
         Assert.Equal(1, failures);
         var bounded = catalog.Discover(new(2026, 12, 11), new(2026, 12, 12), sourceBudget: 1);
-        Assert.False(bounded.Complete); Assert.Single(bounded.Sources);
+        Assert.False(bounded.Complete);
+        Assert.Single(bounded.Sources);
     }
 
     public void Dispose() => Directory.Delete(directory, true);

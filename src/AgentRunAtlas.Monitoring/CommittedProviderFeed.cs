@@ -26,7 +26,8 @@ public abstract class CommittedProviderFeed
         public override MonitorPage? Read(long after)
         {
             var page = journal.ReadEffects(after);
-            if (page.NextSequence == after) return null;
+            if (page.NextSequence == after)
+                return null;
             var effects = page.Effects.Select(row => Map(row.Effect)).ToArray();
             return new(Session, Id, after, page.NextSequence, effects);
         }
@@ -58,7 +59,8 @@ public abstract class CommittedProviderFeed
         {
             // A single receipt may contain several effects. Consume it atomically.
             var page = journal.ReadCommitted(after, limit: 1);
-            if (page.NextOffset == after) return null;
+            if (page.NextOffset == after)
+                return null;
             var receipt = page.Records.Single();
             var events = receipt.Result.Effects.Select(Map).ToList();
             if (receipt.Result.Status == RowStatus.Rejected && !events.Any(e => e.Signal is MonitorSignal.SourceGap or MonitorSignal.ScopeLost))
@@ -98,8 +100,10 @@ public sealed class MonitorScheduler
     private readonly object gate = new();
     public MonitorScheduler(SessionMonitorStore store, IEnumerable<CommittedProviderFeed> authorizedFeeds)
     {
-        ArgumentNullException.ThrowIfNull(store); ArgumentNullException.ThrowIfNull(authorizedFeeds);
-        this.store = store; feeds = authorizedFeeds.Take(129).ToArray();
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(authorizedFeeds);
+        this.store = store;
+        feeds = authorizedFeeds.Take(129).ToArray();
         if (feeds.Length is < 1 or > 128 || feeds.Any(f => f is null) ||
             feeds.Select(f => (f.Session, f.Id)).Distinct().Count() != feeds.Length)
             throw new ArgumentException("Supply between 1 and 128 unique authorized feeds.");
@@ -108,19 +112,24 @@ public sealed class MonitorScheduler
     public MonitorDrain Drain(DateTimeOffset observedAt, int pageBudget = 32, bool historical = true,
         CancellationToken cancellationToken = default)
     {
-        if (pageBudget is < 1 or > 1024 || observedAt == default) throw new ArgumentOutOfRangeException(nameof(pageBudget));
+        if (pageBudget is < 1 or > 1024 || observedAt == default)
+            throw new ArgumentOutOfRangeException(nameof(pageBudget));
         lock (gate)
         {
             int committed = 0, idle = 0;
             while (committed < pageBudget && idle < feeds.Length)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var feed = feeds[next]; next = (next + 1) % feeds.Length;
+                var feed = feeds[next];
+                next = (next + 1) % feeds.Length;
                 var page = feed.Read(store.ReadPosition(feed.Session, feed.Id));
-                if (page is null) { idle++; continue; }
-                if (page.Session != feed.Session || page.Feed != feed.Id) throw new InvalidDataException("Provider feed scope changed.");
+                if (page is null)
+                { idle++; continue; }
+                if (page.Session != feed.Session || page.Feed != feed.Id)
+                    throw new InvalidDataException("Provider feed scope changed.");
                 store.Apply(page, observedAt, historical, cancellationToken);
-                committed++; idle = 0;
+                committed++;
+                idle = 0;
             }
             return new(committed, committed == pageBudget);
         }

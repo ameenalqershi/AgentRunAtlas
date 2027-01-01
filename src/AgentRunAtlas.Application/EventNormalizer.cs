@@ -16,7 +16,8 @@ public static class EventNormalizer
 {
     public static EventNormalizationResult Read(ReadOnlyMemory<byte> utf8)
     {
-        if (utf8.Length > EventJson.MaxBytes) return new(null, EventRejection.InputTooLarge);
+        if (utf8.Length > EventJson.MaxBytes)
+            return new(null, EventRejection.InputTooLarge);
         try
         {
             return FromContract(EventJson.Deserialize(utf8));
@@ -30,17 +31,21 @@ public static class EventNormalizer
 
     public static EventNormalizationResult FromContract(AgentEventDto dto)
     {
-        if (dto is null) return new(null, EventRejection.InvalidMetadata);
+        if (dto is null)
+            return new(null, EventRejection.InvalidMetadata);
         if (dto.SchemaMajor != SchemaVersion.SupportedMajor || dto.SchemaMinor < 0)
             return new(null, EventRejection.UnsupportedVersion);
         try
         {
-            if (dto.Privacy != "metadata-only") throw Invalid();
+            if (dto.Privacy != "metadata-only")
+                throw Invalid();
             var key = Reference(dto.Identity);
             var run = dto.RunId is null ? null : new RunKey(key.Session, AtlasId.Parse(dto.RunId));
-            if (dto.TurnId is not null && run is null) throw Invalid();
+            if (dto.TurnId is not null && run is null)
+                throw Invalid();
             var turn = dto.TurnId is null ? null : new TurnKey(run!, AtlasId.Parse(dto.TurnId));
-            if ((dto.ToolId is null) != (dto.CallId is null) || dto.CallId is not null && turn is null) throw Invalid();
+            if ((dto.ToolId is null) != (dto.CallId is null) || dto.CallId is not null && turn is null)
+                throw Invalid();
             var toolCall = dto.CallId is null ? null : new ToolCallKey(turn!, AtlasId.Parse(dto.ToolId!), AtlasId.Parse(dto.CallId));
             var sourceTime = dto.SourceTime switch
             {
@@ -79,12 +84,16 @@ public static class EventNormalizer
         IngestedAt = value.Times.IngestedAt,
         SourceTime = value.Times.SourceKind switch
         {
-            SourceTimeKind.ProviderReported => "provider", SourceTimeKind.HostObserved => "host", _ => "unknown"
+            SourceTimeKind.ProviderReported => "provider",
+            SourceTimeKind.HostObserved => "host",
+            _ => "unknown"
         },
         Evidence = value.Evidence.Kind switch
         {
-            EvidenceKind.Reported => "reported", EvidenceKind.Observed => "observed",
-            EvidenceKind.Inferred => "inferred", _ => "unknown"
+            EvidenceKind.Reported => "reported",
+            EvidenceKind.Observed => "observed",
+            EvidenceKind.Inferred => "inferred",
+            _ => "unknown"
         },
         Confidence = value.Evidence.Confidence,
         Privacy = "metadata-only",
@@ -98,12 +107,16 @@ public static class EventNormalizer
 
     private static EventKey Reference(EventReferenceDto dto)
     {
-        if (dto?.Scope is null) throw Invalid();
+        if (dto?.Scope is null)
+            throw Invalid();
         var scope = dto.Scope;
         var provider = scope.Provider switch
         {
-            "claude-code" => AgentProvider.ClaudeCode, "codex-cli" => AgentProvider.CodexCli,
-            "generic" => AgentProvider.Generic, "pi" => AgentProvider.Pi, _ => throw Invalid()
+            "claude-code" => AgentProvider.ClaudeCode,
+            "codex-cli" => AgentProvider.CodexCli,
+            "generic" => AgentProvider.Generic,
+            "pi" => AgentProvider.Pi,
+            _ => throw Invalid()
         };
         return new EventKey(new SessionKey(AtlasId.Parse(scope.DeviceId), AtlasId.Parse(scope.ProjectId),
             provider, AtlasId.Parse(scope.SessionId)), AtlasId.Parse(dto.SourceId), dto.Position);
@@ -113,15 +126,20 @@ public static class EventNormalizer
     {
         Scope = new SessionScopeDto
         {
-            DeviceId = value.Session.DeviceId.ToString(), ProjectId = value.Session.ProjectId.ToString(),
+            DeviceId = value.Session.DeviceId.ToString(),
+            ProjectId = value.Session.ProjectId.ToString(),
             SessionId = value.Session.SessionId.ToString(),
             Provider = value.Session.Provider switch
             {
-                AgentProvider.ClaudeCode => "claude-code", AgentProvider.CodexCli => "codex-cli",
-                AgentProvider.Generic => "generic", AgentProvider.Pi => "pi", _ => throw Invalid()
+                AgentProvider.ClaudeCode => "claude-code",
+                AgentProvider.CodexCli => "codex-cli",
+                AgentProvider.Generic => "generic",
+                AgentProvider.Pi => "pi",
+                _ => throw Invalid()
             }
         },
-        SourceId = value.SourceId.ToString(), Position = value.Position
+        SourceId = value.SourceId.ToString(),
+        Position = value.Position
     };
 
     private static EventKind ParseKind(string value)
@@ -131,23 +149,35 @@ public static class EventNormalizer
             throw Invalid();
         return value switch
         {
-            "session.started" => EventKind.SessionStarted, "session.idle" => EventKind.SessionIdle,
-            "session.stopped" => EventKind.SessionStopped, "run.started" => EventKind.RunStarted,
-            "run.completed" => EventKind.RunCompleted, "run.failed" => EventKind.RunFailed,
-            "turn.started" => EventKind.TurnStarted, "turn.completed" => EventKind.TurnCompleted,
-            "tool.started" => EventKind.ToolStarted, "tool.completed" => EventKind.ToolCompleted,
-            "tool.failed" => EventKind.ToolFailed, _ => EventKind.Unknown
+            "session.started" => EventKind.SessionStarted,
+            "session.idle" => EventKind.SessionIdle,
+            "session.stopped" => EventKind.SessionStopped,
+            "run.started" => EventKind.RunStarted,
+            "run.completed" => EventKind.RunCompleted,
+            "run.failed" => EventKind.RunFailed,
+            "turn.started" => EventKind.TurnStarted,
+            "turn.completed" => EventKind.TurnCompleted,
+            "tool.started" => EventKind.ToolStarted,
+            "tool.completed" => EventKind.ToolCompleted,
+            "tool.failed" => EventKind.ToolFailed,
+            _ => EventKind.Unknown
         };
     }
 
     private static string FormatKind(EventKind value) => value switch
     {
-        EventKind.SessionStarted => "session.started", EventKind.SessionIdle => "session.idle",
-        EventKind.SessionStopped => "session.stopped", EventKind.RunStarted => "run.started",
-        EventKind.RunCompleted => "run.completed", EventKind.RunFailed => "run.failed",
-        EventKind.TurnStarted => "turn.started", EventKind.TurnCompleted => "turn.completed",
-        EventKind.ToolStarted => "tool.started", EventKind.ToolCompleted => "tool.completed",
-        EventKind.ToolFailed => "tool.failed", _ => "unknown"
+        EventKind.SessionStarted => "session.started",
+        EventKind.SessionIdle => "session.idle",
+        EventKind.SessionStopped => "session.stopped",
+        EventKind.RunStarted => "run.started",
+        EventKind.RunCompleted => "run.completed",
+        EventKind.RunFailed => "run.failed",
+        EventKind.TurnStarted => "turn.started",
+        EventKind.TurnCompleted => "turn.completed",
+        EventKind.ToolStarted => "tool.started",
+        EventKind.ToolCompleted => "tool.completed",
+        EventKind.ToolFailed => "tool.failed",
+        _ => "unknown"
     };
 
     private static ArgumentException Invalid() => new("Invalid event metadata.");

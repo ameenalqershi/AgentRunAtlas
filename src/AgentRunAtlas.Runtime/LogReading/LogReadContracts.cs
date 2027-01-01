@@ -11,7 +11,8 @@ public sealed record LogCursor
     public LogCursor(AtlasId generation, long offset = 0, bool discardingOversizedRecord = false)
     {
         ArgumentNullException.ThrowIfNull(generation);
-        if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
+        if (offset < 0)
+            throw new ArgumentOutOfRangeException(nameof(offset));
         if (offset == 0 && discardingOversizedRecord)
             throw new ArgumentException("A discard cursor must follow consumed bytes.");
         (Generation, Offset, DiscardingOversizedRecord) = (generation, offset, discardingOversizedRecord);
@@ -28,10 +29,12 @@ public sealed record JsonlReaderOptions
     public JsonlReaderOptions(int maxRecordBytes = 64 * 1024, int maxBatchBytes = 1024 * 1024,
         int maxRecords = 256, int readBufferBytes = 16 * 1024)
     {
-        if (maxRecordBytes is < 1 or > 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(maxRecordBytes));
+        if (maxRecordBytes is < 1 or > 1024 * 1024)
+            throw new ArgumentOutOfRangeException(nameof(maxRecordBytes));
         if (maxBatchBytes <= maxRecordBytes || maxBatchBytes > 16 * 1024 * 1024)
             throw new ArgumentOutOfRangeException(nameof(maxBatchBytes));
-        if (maxRecords is < 1 or > 4096) throw new ArgumentOutOfRangeException(nameof(maxRecords));
+        if (maxRecords is < 1 or > 4096)
+            throw new ArgumentOutOfRangeException(nameof(maxRecords));
         if (readBufferBytes is < 1 or > 64 * 1024 || readBufferBytes > maxBatchBytes)
             throw new ArgumentOutOfRangeException(nameof(readBufferBytes));
         (MaxRecordBytes, MaxBatchBytes, MaxRecords, ReadBufferBytes) =

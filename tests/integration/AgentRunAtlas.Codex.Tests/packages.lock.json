@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "dependencies": {
     "net10.0": {
       "Microsoft.NET.Test.Sdk": {
@@ -25,24 +25,14 @@
       },
       "xunit.runner.visualstudio": {
         "type": "Direct",
-        "requested": "[3.1.1, )",
-        "resolved": "3.1.1",
-        "contentHash": "gNu2zhnuwjq5vQlU4S7yK/lfaKZDLmtcu+vTjnhfTlMAUYn+Hmgu8IIX0UCwWepYkk+Szx03DHx1bDnc9Fd+9w=="
+        "requested": "[3.1.5, )",
+        "resolved": "3.1.5",
+        "contentHash": "tKi7dSTwP4m5m9eXPM2Ime4Kn7xNf4x4zT9sdLO/G4hZVnQCRiMTWoSZqI/pYTVeI27oPPqHBKYI/DjJ9GsYgA=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "18.13.0",
         "contentHash": "O8AU4DCcO3P0PTkdW5lmXLwvYhF0Kv9EyDZTmNRxhlZuRUEcZxVlvOIlASW9zSMiQT6UPgsqdKFqo+pcKIMRfg=="
-      },
-      "Microsoft.Data.Sqlite": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "98azstUy8QV2x7su+vY6fTRiEDBny1kBd+v+TzXbI0gIt7PfTHoSFh/jrPKKsWCqWSNNm91d0LxK5A5gUcLWmQ==",
-        "dependencies": {
-          "Microsoft.Data.Sqlite.Core": "10.0.16",
-          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.14",
-          "SQLitePCLRaw.core": "2.1.14"
-        }
       },
       "Microsoft.Data.Sqlite.Core": {
         "type": "Transitive",
@@ -135,8 +125,8 @@
       "agentrunatlas.application": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Contracts": "[1.0.0, )",
-          "AgentRunAtlas.Domain": "[1.0.0, )"
+          "AgentRunAtlas.Contracts": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )"
         }
       },
       "agentrunatlas.contracts": {
@@ -148,24 +138,35 @@
       "agentrunatlas.providers.codex": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Domain": "[1.0.0, )",
-          "AgentRunAtlas.Runtime": "[1.0.0, )",
-          "AgentRunAtlas.Security": "[1.0.0, )",
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Runtime": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Security": "[0.6.0-preview.1, )",
           "Microsoft.Data.Sqlite": "[10.0.16, )"
         }
       },
       "agentrunatlas.runtime": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Domain": "[1.0.0, )"
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )"
         }
       },
       "agentrunatlas.security": {
         "type": "Project",
         "dependencies": {
-          "AgentRunAtlas.Application": "[1.0.0, )",
-          "AgentRunAtlas.Contracts": "[1.0.0, )",
-          "AgentRunAtlas.Domain": "[1.0.0, )"
+          "AgentRunAtlas.Application": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Contracts": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )"
+        }
+      },
+      "Microsoft.Data.Sqlite": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "98azstUy8QV2x7su+vY6fTRiEDBny1kBd+v+TzXbI0gIt7PfTHoSFh/jrPKKsWCqWSNNm91d0LxK5A5gUcLWmQ==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite.Core": "10.0.16",
+          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.14",
+          "SQLitePCLRaw.core": "2.1.14"
         }
       }
     }

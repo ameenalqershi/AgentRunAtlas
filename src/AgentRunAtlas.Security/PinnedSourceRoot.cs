@@ -3,7 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AgentRunAtlas.Security;
 
-public readonly record struct SourceFileIdentity(ulong Inode,uint DeviceMajor,uint DeviceMinor);
+public readonly record struct SourceFileIdentity(ulong Inode, uint DeviceMajor, uint DeviceMinor);
 
 /// <summary>Handle-relative, no-follow local regular-file opening on Linux, NTFS Windows and supported macOS. Unsupported
 /// kernels/platforms fail closed; no path-based fallback. The caller authorizes the root,
@@ -17,36 +17,36 @@ public sealed class PinnedSourceRoot : IDisposable
     private const int AtEmptyPath = 0x1000;
     private const uint StatxBasicStats = 0x7ff;
     private readonly SafeFileHandle? root;
-    private readonly Func<string,int> reopen;
+    private readonly Func<string, int> reopen;
     private readonly WindowsPinnedRoot? windows;
     private readonly MacPinnedRoot? mac;
     private bool disposed;
     private readonly object gate = new();
 
-    public PinnedSourceRoot(string authorizedRoot):this(authorizedRoot,static path=>NativeOpen(path,0x80000|0x800)){}
-    internal PinnedSourceRoot(string authorizedRoot,Func<string,int> reopen)
+    public PinnedSourceRoot(string authorizedRoot) : this(authorizedRoot, static path => NativeOpen(path, 0x80000 | 0x800)) { }
+    internal PinnedSourceRoot(string authorizedRoot, Func<string, int> reopen)
     {
         ArgumentNullException.ThrowIfNull(reopen);
-        this.reopen=reopen;
+        this.reopen = reopen;
         if (!Path.IsPathFullyQualified(authorizedRoot) || authorizedRoot.Contains('\0'))
             throw new ArgumentException("An authorized absolute root is required.");
         if (OperatingSystem.IsWindows())
         {
-            windows=new WindowsPinnedRoot(authorizedRoot);
+            windows = new WindowsPinnedRoot(authorizedRoot);
             return;
         }
         if (OperatingSystem.IsMacOS())
         {
-            mac=new MacPinnedRoot(authorizedRoot);
+            mac = new MacPinnedRoot(authorizedRoot);
             return;
         }
-        RequireLinuxSupport(OperatingSystem.IsLinux(),RuntimeInformation.ProcessArchitecture);
+        RequireLinuxSupport(OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
         root = Open(AtFdcwd, authorizedRoot, OPath | ODirectory | OCloexec, NoMagicLinks | NoSymlinks);
     }
 
     public FileStream OpenRead(string relativePath) => OpenReadWithIdentity(relativePath).Stream;
 
-    public (FileStream Stream,SourceFileIdentity Identity) OpenReadWithIdentity(string relativePath)
+    public (FileStream Stream, SourceFileIdentity Identity) OpenReadWithIdentity(string relativePath)
     {
         ArgumentNullException.ThrowIfNull(relativePath);
         var segments = relativePath.Split('/');
@@ -55,28 +55,32 @@ public sealed class PinnedSourceRoot : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if(windows is not null) return windows.OpenRead(segments);
-            if(mac is not null) return mac.OpenRead(relativePath);
+            if (windows is not null)
+                return windows.OpenRead(segments);
+            if (mac is not null)
+                return mac.OpenRead(relativePath);
             // First acquire an O_PATH handle, so a special device or FIFO is never opened for I/O.
             using var candidate = Open(root!.DangerousGetHandle().ToInt32(), relativePath,
                 OPath | OCloexec, Beneath | NoXdev | NoMagicLinks | NoSymlinks);
             var identity = Identify(candidate);
             // Reopen the already pinned inode via procfs, never the original mutable name.
             var fd = reopen($"/proc/self/fd/{candidate.DangerousGetHandle().ToInt32()}");
-            if (fd < 0) throw new UnauthorizedAccessException("Source open rejected.");
+            if (fd < 0)
+                throw new UnauthorizedAccessException("Source open rejected.");
             var readable = new SafeFileHandle((IntPtr)fd, true);
             try
             {
-                if (Identify(readable) != identity) throw new UnauthorizedAccessException("Source identity changed.");
-                return (new FileStream(readable, FileAccess.Read),identity);
+                if (Identify(readable) != identity)
+                    throw new UnauthorizedAccessException("Source identity changed.");
+                return (new FileStream(readable, FileAccess.Read), identity);
             }
             catch { readable.Dispose(); throw; }
         }
     }
 
-    internal static void RequireLinuxSupport(bool linux,Architecture architecture)
+    internal static void RequireLinuxSupport(bool linux, Architecture architecture)
     {
-        if(!linux || architecture is not (Architecture.X64 or Architecture.Arm64))
+        if (!linux || architecture is not (Architecture.X64 or Architecture.Arm64))
             throw new PlatformNotSupportedException("Handle-relative source opening is not qualified on this platform.");
     }
 
@@ -84,7 +88,8 @@ public sealed class PinnedSourceRoot : IDisposable
     {
         var how = new OpenHow { Flags = flags, Resolve = resolve };
         var fd = Syscall(OpenAt2, dir, path, ref how, (nuint)Marshal.SizeOf<OpenHow>());
-        if (fd < 0) throw new UnauthorizedAccessException("Source open rejected or kernel unsupported.");
+        if (fd < 0)
+            throw new UnauthorizedAccessException("Source open rejected or kernel unsupported.");
         return new SafeFileHandle((IntPtr)fd, true);
     }
 
@@ -93,22 +98,22 @@ public sealed class PinnedSourceRoot : IDisposable
         var data = new byte[256];
         if (Statx(file.DangerousGetHandle().ToInt32(), "", AtEmptyPath, StatxBasicStats, data) != 0)
             throw new UnauthorizedAccessException("Source identity unavailable.");
-        var mask = BitConverter.ToUInt32(data,0);
-        var links = BitConverter.ToUInt32(data,16);
-        var mode = BitConverter.ToUInt16(data,28);
+        var mask = BitConverter.ToUInt32(data, 0);
+        var links = BitConverter.ToUInt32(data, 16);
+        var mode = BitConverter.ToUInt16(data, 28);
         if ((mask & 0x105) != 0x105 || (mode & 0xf000) != 0x8000 || links != 1)
             throw new UnauthorizedAccessException("Only single-link regular files are accepted.");
-        return new(BitConverter.ToUInt64(data,32),BitConverter.ToUInt32(data,136),BitConverter.ToUInt32(data,140));
+        return new(BitConverter.ToUInt64(data, 32), BitConverter.ToUInt32(data, 136), BitConverter.ToUInt32(data, 140));
     }
 
-    public void Dispose() { lock (gate) { if(disposed) return; disposed=true; root?.Dispose(); windows?.Dispose(); mac?.Dispose(); } }
+    public void Dispose() { lock (gate) { if (disposed) return; disposed = true; root?.Dispose(); windows?.Dispose(); mac?.Dispose(); } }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct OpenHow { public ulong Flags; public ulong Mode; public ulong Resolve; }
-    [DllImport("libc", EntryPoint="syscall", SetLastError=true)]
+    [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
     private static extern long Syscall(long number, int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, ref OpenHow how, nuint size);
-    [DllImport("libc", EntryPoint="open", SetLastError=true)]
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int NativeOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
-    [DllImport("libc", EntryPoint="statx", SetLastError=true)]
+    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Statx(int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mask, [Out] byte[] data);
 }

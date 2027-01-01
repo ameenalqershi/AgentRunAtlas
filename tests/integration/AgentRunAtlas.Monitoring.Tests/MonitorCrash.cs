@@ -14,10 +14,12 @@ internal static class MonitorCrash
     internal static MonitorPage Page => new(Session, Feed, 0, 1, [new(Id(5), MonitorSignal.TurnStarted, Now, TurnId: Id(6))]);
     public static int Main(string[] args)
     {
-        if (args.Length != 4 || args[0] != "monitor-crash") return 2;
+        if (args.Length != 4 || args[0] != "monitor-crash")
+            return 2;
         using var store = new SessionMonitorStore(args[1], Key, committed =>
         {
-            if (committed != (args[2] == "after")) return;
+            if (committed != (args[2] == "after"))
+                return;
             File.WriteAllText(args[3], args[2]);
             Process.GetCurrentProcess().Kill();
         });
@@ -40,9 +42,11 @@ public sealed partial class StoreScenarios
             ArgumentList = { typeof(MonitorCrash).Assembly.Location, "monitor-crash", Database, timing, marker }
         })!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try { await child.WaitForExitAsync(timeout.Token); }
+        try
+        { await child.WaitForExitAsync(timeout.Token); }
         finally { if (!child.HasExited) child.Kill(true); }
-        Assert.NotEqual(0, child.ExitCode); Assert.Equal(timing, File.ReadAllText(marker));
+        Assert.NotEqual(0, child.ExitCode);
+        Assert.Equal(timing, File.ReadAllText(marker));
         using var store = Open();
         Assert.Equal(timing == "before" ? 0 : 1, store.ReadPosition(MonitorCrash.Session, MonitorCrash.Feed));
         Assert.Equal(timing == "before" ? 0 : 1, store.ReadState(MonitorCrash.Session).Work.Count);

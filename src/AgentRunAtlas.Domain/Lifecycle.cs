@@ -7,14 +7,16 @@ internal static class Lifecycle
 {
     internal static DateTimeOffset Timestamp(DateTimeOffset value)
     {
-        if (value == default) throw new ArgumentException("A timestamp must be explicit.", nameof(value));
+        if (value == default)
+            throw new ArgumentException("A timestamp must be explicit.", nameof(value));
         return value.ToUniversalTime();
     }
 
     internal static DateTimeOffset NextTimestamp(DateTimeOffset previous, DateTimeOffset next)
     {
         next = Timestamp(next);
-        if (next < previous) throw new InvalidOperationException("A state transition cannot move observation time backwards.");
+        if (next < previous)
+            throw new InvalidOperationException("A state transition cannot move observation time backwards.");
         return next;
     }
 
@@ -27,7 +29,8 @@ internal static class Lifecycle
             (WorkState.Waiting, WorkState.Running or WorkState.Completed or WorkState.Failed or WorkState.Cancelled) => true,
             _ => false
         };
-        if (!allowed) throw new InvalidOperationException("The work state transition is not allowed.");
+        if (!allowed)
+            throw new InvalidOperationException("The work state transition is not allowed.");
     }
 }
 
@@ -60,7 +63,8 @@ public sealed record AgentSession
             (SessionState.Stopped, SessionState.Archived) => true,
             _ => false
         };
-        if (!allowed) throw new InvalidOperationException("The session state transition is not allowed.");
+        if (!allowed)
+            throw new InvalidOperationException("The session state transition is not allowed.");
         return new AgentSession(Key, Agent, next, Lifecycle.NextTimestamp(ObservedAt, observedAt));
     }
 }

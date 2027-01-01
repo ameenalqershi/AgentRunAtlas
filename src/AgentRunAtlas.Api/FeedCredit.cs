@@ -5,27 +5,29 @@ namespace AgentRunAtlas.Api;
 /// flow control, not evidence of durable client persistence.</summary>
 internal sealed class FeedCredit
 {
-    private readonly object gate=new();
+    private readonly object gate = new();
     private long? pending;
     private TaskCompletionSource? signal;
     internal Task Offer(long offset)
     {
-        lock(gate)
+        lock (gate)
         {
-            if(pending.HasValue) throw new InvalidOperationException("Credit exhausted.");
-            pending=offset;
-            signal=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (pending.HasValue)
+                throw new InvalidOperationException("Credit exhausted.");
+            pending = offset;
+            signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
             return signal.Task;
         }
     }
     internal bool Acknowledge(long offset)
     {
-        lock(gate)
+        lock (gate)
         {
-            if(pending!=offset || signal is null) return false;
-            pending=null;
+            if (pending != offset || signal is null)
+                return false;
+            pending = null;
             signal.TrySetResult();
-            signal=null;
+            signal = null;
             return true;
         }
     }

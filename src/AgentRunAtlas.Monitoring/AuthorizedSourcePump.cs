@@ -31,7 +31,8 @@ public static class AuthorizedSourcePump
         var cursor = journal.ReadCheckpoint();
         var batch = await new IncrementalJsonlReader(new(maxRecordBytes: ClaudeAdapter.MaxRowBytes))
             .ReadBatchAsync(input, generation, new(generation, cursor.Offset, cursor.DiscardingOversizedRecord), cancellationToken);
-        if (batch.RequiresNewGeneration) throw new SourceGenerationRequiredException();
+        if (batch.RequiresNewGeneration)
+            throw new SourceGenerationRequiredException();
         var ranges = batch.Records.Select(r => (r.StartOffset, Record: (LogRecord?)r, Problem: (LogReadProblem?)null)).Concat(
             batch.Problems.Where(p => p.EndOffset > p.StartOffset).Select(p => (p.StartOffset, Record: (LogRecord?)null, Problem: (LogReadProblem?)p)))
             .OrderBy(x => x.StartOffset);
@@ -39,7 +40,8 @@ public static class AuthorizedSourcePump
         {
             cancellationToken.ThrowIfCancellationRequested();
             ClaudeCommit commit;
-            if (range.Record is { } row) commit = journal.Append(row.StartOffset, row.EndOffset, row.Utf8);
+            if (range.Record is { } row)
+                commit = journal.Append(row.StartOffset, row.EndOffset, row.Utf8);
             else
             {
                 var gap = range.Problem!;

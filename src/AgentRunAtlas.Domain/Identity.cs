@@ -7,7 +7,8 @@ public sealed record AtlasId
 
     public AtlasId(Guid value)
     {
-        if (value == Guid.Empty) throw new ArgumentException("An identifier must not be empty.", nameof(value));
+        if (value == Guid.Empty)
+            throw new ArgumentException("An identifier must not be empty.", nameof(value));
         Value = value;
     }
 
@@ -36,7 +37,8 @@ public sealed record AgentIdentity
         ArgumentNullException.ThrowIfNull(deviceId);
         ArgumentNullException.ThrowIfNull(projectId);
         ArgumentNullException.ThrowIfNull(agentId);
-        if (!Enum.IsDefined(provider)) throw new ArgumentOutOfRangeException(nameof(provider));
+        if (!Enum.IsDefined(provider))
+            throw new ArgumentOutOfRangeException(nameof(provider));
         (DeviceId, ProjectId, Provider, AgentId) = (deviceId, projectId, provider, agentId);
     }
 }
@@ -53,7 +55,8 @@ public sealed record SessionKey
         ArgumentNullException.ThrowIfNull(deviceId);
         ArgumentNullException.ThrowIfNull(projectId);
         ArgumentNullException.ThrowIfNull(sessionId);
-        if (!Enum.IsDefined(provider)) throw new ArgumentOutOfRangeException(nameof(provider));
+        if (!Enum.IsDefined(provider))
+            throw new ArgumentOutOfRangeException(nameof(provider));
         (DeviceId, ProjectId, Provider, SessionId) = (deviceId, projectId, provider, sessionId);
     }
 

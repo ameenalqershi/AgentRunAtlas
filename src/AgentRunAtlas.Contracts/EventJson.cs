@@ -19,7 +19,8 @@ public static class EventJson
 
     public static AgentEventDto Deserialize(ReadOnlyMemory<byte> utf8)
     {
-        if (utf8.Length > MaxBytes) throw new JsonException("Event input exceeds the byte limit.");
+        if (utf8.Length > MaxBytes)
+            throw new JsonException("Event input exceeds the byte limit.");
         try
         {
             using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = MaxDepth });
@@ -44,13 +45,15 @@ public static class EventJson
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var property in element.EnumerateObject())
             {
-                if (!names.Add(property.Name)) throw new JsonException("Duplicate event properties are not allowed.");
+                if (!names.Add(property.Name))
+                    throw new JsonException("Duplicate event properties are not allowed.");
                 ValidateJson(property.Value);
             }
         }
         else if (element.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in element.EnumerateArray()) ValidateJson(item);
+            foreach (var item in element.EnumerateArray())
+                ValidateJson(item);
         }
         else if (element.ValueKind == JsonValueKind.String)
         {
@@ -63,7 +66,8 @@ public static class EventJson
     {
         public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            if (reader.TokenType != JsonTokenType.String) throw new JsonException("A timestamp must be a string.");
+            if (reader.TokenType != JsonTokenType.String)
+                throw new JsonException("A timestamp must be a string.");
             var value = reader.GetString()!;
             var hasOffset = value.EndsWith('Z') || value.Length >= 6 && value[^6] is '+' or '-' && value[^3] == ':';
             if (!hasOffset || !value.Contains('T') || !reader.TryGetDateTimeOffset(out var timestamp))

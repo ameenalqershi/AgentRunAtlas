@@ -143,7 +143,8 @@ public sealed class JsonlReaderTests
         Assert.Equal(101, records[0].StartOffset);
         Assert.All(gaps, gap => Assert.Equal(LogProblemKind.RecordTooLarge, gap.Kind));
         Assert.Equal(0, gaps[0].StartOffset);
-        for (var i = 1; i < gaps.Count; i++) Assert.Equal(gaps[i - 1].EndOffset, gaps[i].StartOffset);
+        for (var i = 1; i < gaps.Count; i++)
+            Assert.Equal(gaps[i - 1].EndOffset, gaps[i].StartOffset);
         Assert.Equal(101, gaps[^1].EndOffset);
         Assert.False(cursor.DiscardingOversizedRecord);
     }
@@ -364,7 +365,8 @@ public sealed class JsonlReaderTests
         var batch = await reader.ReadBatchAsync(source, Other, new(Other));
         Assert.Equal(accepted ? 1 : 0, batch.Records.Count);
         Assert.Equal(text.Length, batch.ProposedCursor.Offset);
-        if (!accepted) Assert.Equal(LogProblemKind.RecordTooLarge, Assert.Single(batch.Problems).Kind);
+        if (!accepted)
+            Assert.Equal(LogProblemKind.RecordTooLarge, Assert.Single(batch.Problems).Kind);
     }
 
     private sealed class ReadHookStream : MemoryStream
@@ -404,8 +406,10 @@ public sealed class JsonlReaderTests
 
         public async ValueTask CommitAsync(LogReadBatch batch, CancellationToken cancellationToken)
         {
-            if (Gate is not null) await Gate.WaitAsync(cancellationToken);
-            if (Fail) throw new IOException("Synthetic commit failure.");
+            if (Gate is not null)
+                await Gate.WaitAsync(cancellationToken);
+            if (Fail)
+                throw new IOException("Synthetic commit failure.");
             cancellationToken.ThrowIfCancellationRequested();
             Committed = batch.ProposedCursor;
         }
