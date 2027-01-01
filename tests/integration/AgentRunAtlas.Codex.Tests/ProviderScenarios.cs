@@ -23,6 +23,37 @@ public sealed partial class ProviderScenarios : IDisposable
     { timestamp = "2026-12-12T12:00:00Z", type, payload });
 
     [Fact]
+    public void Shell_envelope_exit_code_is_an_outcome_but_printed_text_is_not()
+    {
+        using var adapter = Adapter();
+        adapter.Read(Meta(), generation, 0);
+        CodexEffect Run(string call, string output, int at)
+        {
+            var started = Assert.Single(adapter.Read(Row("response_item", new { type = "function_call", call_id = call, name = "shell" }), generation, at).Effects);
+            Assert.Equal("shell", started.Tool);
+            return Assert.Single(adapter.Read(Row("response_item", new { type = "function_call_output", call_id = call, output }), generation, at + 1).Effects);
+        }
+        Assert.Equal(CodexEffectKind.ToolCompleted, Run("a", """{"output":"SYNTHETIC","metadata":{"exit_code":0,"duration_seconds":0.1}}""", 10).Kind);
+        Assert.Equal(CodexEffectKind.ToolFailed, Run("b", """{"output":"ok","metadata":{"exit_code":2}}""", 20).Kind);
+        Assert.Equal(CodexEffectKind.ToolOutcomeUnknown, Run("c", "Process exited with code 0", 30).Kind);
+        Assert.Equal(CodexEffectKind.ToolOutcomeUnknown, Run("d", """{"exit_code":0}""", 40).Kind);
+        Assert.Equal(CodexEffectKind.ToolOutcomeUnknown, Run("e", "{not json", 50).Kind);
+    }
+
+    [Fact]
+    public void Patch_headers_become_opaque_paths_inside_the_project_only()
+    {
+        using var adapter = Adapter();
+        adapter.Read(Meta(), generation, 0);
+        const string patch = "*** Begin Patch\n*** Update File: src/private-name.cs\n@@\n-a\n+b\n*** Add File: ../outside.txt\n+x\n*** End Patch";
+        var effect = Assert.Single(adapter.Read(Row("response_item", new { type = "custom_tool_call", call_id = "p", name = "apply_patch", input = patch }), generation, 10).Effects);
+        Assert.Equal(CodexEffectKind.PatchStarted, effect.Kind);
+        using var identity = new AgentRunAtlas.Security.Redaction.ProjectPathIdentity(key, device, project, directory);
+        Assert.Equal(identity.Create("src/private-name.cs"), Assert.Single(effect.Paths!));
+        Assert.DoesNotContain("private-name", JsonSerializer.Serialize(effect));
+    }
+
+    [Fact]
     public void Tool_failure_patch_and_interruption_remain_reported_metadata()
     {
         using var adapter = Adapter();

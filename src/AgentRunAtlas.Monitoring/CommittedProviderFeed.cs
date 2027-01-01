@@ -47,7 +47,7 @@ public abstract class CommittedProviderFeed
             CodexEffectKind.SourceGap => MonitorSignal.SourceGap,
             _ => MonitorSignal.Unknown
         }, e.At, TurnId: e.TurnId, CallId: e.CallId,
-            Parent: Link(e.ParentSessionId), ForkedFrom: Link(e.ForkedFromSessionId));
+            Parent: Link(e.ParentSessionId), ForkedFrom: Link(e.ForkedFromSessionId), Tool: e.Tool, Paths: e.Paths);
         private SessionKey? Link(AtlasId? id) => id is null ? null : new(Session.DeviceId, Session.ProjectId, Session.Provider, id);
     }
 
@@ -57,15 +57,23 @@ public abstract class CommittedProviderFeed
         public override AtlasId Id { get; } = Identity("claude|" + journal.ReceiptSourceBinding);
         public override MonitorPage? Read(long after)
         {
-            // A single receipt may contain several effects. Consume it atomically.
-            var page = journal.ReadCommitted(after, limit: 1);
+            // A receipt may contain several effects. Consume whole receipts only, up to one page.
+            var page = journal.ReadCommitted(after, limit: 64);
             if (page.NextOffset == after)
                 return null;
-            var receipt = page.Records.Single();
-            var events = receipt.Result.Effects.Select(Map).ToList();
-            if (receipt.Result.Status == RowStatus.Rejected && !events.Any(e => e.Signal is MonitorSignal.SourceGap or MonitorSignal.ScopeLost))
-                events.Add(new(Identity(FormattableString.Invariant($"{Id}|gap|{after}|{page.NextOffset}")), MonitorSignal.SourceGap));
-            return new(Session, Id, after, page.NextOffset, events);
+            var events = new List<MonitorEvent>();
+            long next = after;
+            foreach (var receipt in page.Records)
+            {
+                var mapped = receipt.Result.Effects.Select(Map).ToList();
+                if (receipt.Result.Status == RowStatus.Rejected && !mapped.Any(e => e.Signal is MonitorSignal.SourceGap or MonitorSignal.ScopeLost))
+                    mapped.Add(new(Identity(FormattableString.Invariant($"{Id}|gap|{receipt.Start}|{receipt.End}")), MonitorSignal.SourceGap));
+                if (next != after && events.Count + mapped.Count > SessionMonitorStore.MaxEventsPerPage)
+                    break;
+                events.AddRange(mapped);
+                next = receipt.End;
+            }
+            return new(Session, Id, after, next, events);
         }
         private static MonitorEvent Map(ClaudeEffect e) => new(e.Id, e.Kind switch
         {
@@ -84,7 +92,7 @@ public abstract class CommittedProviderFeed
             ClaudeEffectKind.ScopeUnavailable => MonitorSignal.ScopeLost,
             ClaudeEffectKind.SourceGap => MonitorSignal.SourceGap,
             _ => MonitorSignal.Unknown
-        }, e.At, TurnId: e.Kind == ClaudeEffectKind.TurnStarted ? e.Id : null, CallId: e.CallId, InferredTurn: true);
+        }, e.At, TurnId: e.Kind == ClaudeEffectKind.TurnStarted ? e.Id : null, CallId: e.CallId, InferredTurn: true, Tool: e.Tool, Paths: e.Paths);
     }
 }
 

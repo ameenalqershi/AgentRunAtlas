@@ -43,8 +43,8 @@ public sealed class CommitGraph
             visited++;
             if (children.TryGetValue(sha, out var list))
                 foreach (var child in list)
-                if (--indegree[child] == 0)
-                    ready.Enqueue(child);
+                    if (--indegree[child] == 0)
+                        ready.Enqueue(child);
         }
         if (visited != nodes.Count)
             throw new ArgumentException("Cyclic commit graph.");

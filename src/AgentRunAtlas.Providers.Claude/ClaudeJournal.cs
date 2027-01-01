@@ -11,6 +11,8 @@ public enum ClaudeGapKind { EmptyRecord, InvalidJson, InvalidEncoding, Oversized
 public sealed record ClaudeCheckpoint(long Offset, bool DiscardingOversizedRecord);
 public sealed record ClaudeReceipt(long Start, long End, ClaudeRowResult Result);
 public sealed record ClaudeReceiptPage(long HighWatermark, long NextOffset, IReadOnlyList<ClaudeReceipt> Records);
+/// <summary>One framed row, or a trusted reader gap when <paramref name="Gap"/> is set.</summary>
+public sealed record ClaudeJournalEntry(long Start, long End, ReadOnlyMemory<byte> Row, ClaudeGapKind? Gap = null, bool DiscardingOversizedRecord = false);
 public sealed record ClaudeCommit(JournalStatus Status, long Cursor, ClaudeRowResult? Result);
 
 /// <summary>Provider-local durable candidate journal, not the shared EVT-01 event store.
@@ -18,7 +20,8 @@ public sealed record ClaudeCommit(JournalStatus Status, long Cursor, ClaudeRowRe
 /// Owner must provision a private database outside the transcript directory.</summary>
 public sealed class ClaudeJournal : IDisposable
 {
-    private const int MaxPayload = 4 * 1024 * 1024, MaxRecords = 32768;
+    private const int MaxPayload = 4 * 1024 * 1024, MaxRecords = 262144;
+    public const int MaxBatchEntries = 4096;
     private readonly string connection, scope, binding, root;
     private readonly SessionKey session;
     private readonly AtlasId generation;
@@ -69,8 +72,8 @@ public sealed class ClaudeJournal : IDisposable
         using (var columns = Command(db, migration, "PRAGMA table_info(claude_cursor)"))
         using (var rows = columns.ExecuteReader())
             while (rows.Read())
-            if (rows.GetString(1) == "discarding")
-                hasDiscard = true;
+                if (rows.GetString(1) == "discarding")
+                    hasDiscard = true;
         if (!hasDiscard)
         {
             using var alter = Command(db, migration, "ALTER TABLE claude_cursor ADD COLUMN discarding INTEGER NOT NULL DEFAULT 0 CHECK(discarding IN (0,1))");
@@ -170,18 +173,124 @@ public sealed class ClaudeJournal : IDisposable
 
     public ClaudeCommit Append(long start, long end, ReadOnlyMemory<byte> row)
     {
-        if (start < 0 || end <= start || row.Length > ClaudeAdapter.MaxRowBytes ||
-            end - start - row.Length is not (1 or 2) || row.Span.Contains((byte)10))
-            throw new ArgumentException("Complete LF/CRLF-framed row required.");
+        ValidateRow(start, end, row);
         return AppendCore(start, end, row, null, false);
     }
     /// <summary>Trusted reader receipt only, never a client-supplied skip or fabricated event.</summary>
     public ClaudeCommit AppendGap(long start, long end, ClaudeGapKind kind, bool discardingOversizedRecord = false)
     {
-        if (start < 0 || end <= start || end - start > 16 * 1024 * 1024 || !Enum.IsDefined(kind) ||
-            (discardingOversizedRecord && kind != ClaudeGapKind.OversizedRecord))
-            throw new ArgumentException("Invalid reader gap.");
+        ValidateGap(start, end, kind, discardingOversizedRecord);
         return AppendCore(start, end, ReadOnlyMemory<byte>.Empty, kind, discardingOversizedRecord);
+    }
+    /// <summary>Commits one contiguous reader batch in a single transaction, so adapter state is
+    /// written once per batch and not once per row. Entries before a capacity stop stay committed.</summary>
+    public ClaudeCommit AppendBatch(IReadOnlyList<ClaudeJournalEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (entries.Count is < 1 or > MaxBatchEntries)
+            throw new ArgumentOutOfRangeException(nameof(entries));
+        long expected = entries[0].Start;
+        foreach (var entry in entries)
+        {
+            if (entry.Gap is { } kind)
+                ValidateGap(entry.Start, entry.End, kind, entry.DiscardingOversizedRecord);
+            else
+                ValidateRow(entry.Start, entry.End, entry.Row);
+            if (entry.Start != expected)
+                throw new ArgumentException("Contiguous reader coverage required.");
+            expected = entry.End;
+        }
+        lock (gate)
+        {
+            if (TryAppendBatch(entries) is { } commit)
+                return commit;
+            // Replays, conflicts and payload limits need the exact per-row decision.
+            ClaudeCommit last = null!;
+            foreach (var entry in entries)
+            {
+                last = AppendCore(entry.Start, entry.End, entry.Row, entry.Gap, entry.DiscardingOversizedRecord);
+                if (last.Status is not (JournalStatus.Committed or JournalStatus.Replayed))
+                    return last;
+            }
+            return last;
+        }
+    }
+    private ClaudeCommit? TryAppendBatch(IReadOnlyList<ClaudeJournalEntry> entries)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        using var db = Open();
+        using var tx = db.BeginTransaction(deferred: false);
+        var current = Load(db, tx);
+        if (entries[0].Start != current.Position)
+            return null;
+        using var adapter = new ClaudeAdapter(session, generation, providerSession, root, ownerKey);
+        if (current.State is not null)
+            adapter.RestoreState(current.State);
+        long position = current.Position;
+        int count = current.Records;
+        bool discarding = current.Discarding;
+        ClaudeRowResult? result = null;
+        bool capacity = false;
+        foreach (var entry in entries)
+        {
+            if (discarding && entry.Gap != ClaudeGapKind.OversizedRecord)
+                return null;
+            capacity = count >= recordBudget;
+            if (capacity)
+            {
+                result = null;
+                break;
+            }
+            result = entry.Gap is { } kind ? adapter.InvalidateGap(entry.Start, entry.End, kind) : adapter.Read(entry.Row);
+            capacity = result.Status == RowStatus.Capacity;
+            if (capacity)
+                break;
+            var effects = JsonSerializer.SerializeToUtf8Bytes(result);
+            if (effects.Length > payloadBudget)
+                return null;
+            InsertReceipt(db, tx, entry.Start, entry.End, Digest(entry.Start, entry.End, entry.Row, entry.Gap, entry.DiscardingOversizedRecord), effects);
+            position = entry.End;
+            discarding = entry.DiscardingOversizedRecord;
+            count++;
+        }
+        if (position == current.Position)
+            return new(JournalStatus.Capacity, position, result);
+        var state = adapter.CaptureState();
+        if (state.Length > payloadBudget)
+            return null;
+        SaveCursor(db, tx, position, count, state, discarding);
+        commitProbe?.Invoke(false);
+        tx.Commit();
+        commitProbe?.Invoke(true);
+        return new(capacity ? JournalStatus.Capacity : JournalStatus.Committed, position, result);
+    }
+    private static void ValidateRow(long start, long end, ReadOnlyMemory<byte> row)
+    {
+        if (start < 0 || end <= start || row.Length > ClaudeAdapter.MaxRowBytes ||
+            end - start - row.Length is not (1 or 2) || row.Span.Contains((byte)10))
+            throw new ArgumentException("Complete LF/CRLF-framed row required.");
+    }
+    private static void ValidateGap(long start, long end, ClaudeGapKind kind, bool discarding)
+    {
+        if (start < 0 || end <= start || end - start > 16 * 1024 * 1024 || !Enum.IsDefined(kind) ||
+            (discarding && kind != ClaudeGapKind.OversizedRecord))
+            throw new ArgumentException("Invalid reader gap.");
+    }
+    private byte[] Digest(long start, long end, ReadOnlyMemory<byte> row, ClaudeGapKind? gap, bool discarding) => gap is { } kind ?
+        Tag("reader-gap-" + kind + (discarding ? "-discard" : "-complete"), start, end, [], []) : HMACSHA256.HashData(macKey, row.Span);
+    private void InsertReceipt(SqliteConnection db, SqliteTransaction tx, long start, long end, byte[] digest, byte[] effects)
+    {
+        using var receipt = Command(db, tx, "INSERT INTO claude_receipt VALUES($s,$a,$b,$d,$p,$m)",
+            ("$s", scope), ("$a", start), ("$b", end), ("$d", digest), ("$p", effects), ("$m", Tag("receipt", start, end, digest, effects)));
+        receipt.ExecuteNonQuery();
+    }
+    private void SaveCursor(SqliteConnection db, SqliteTransaction tx, long end, int count, byte[] state, bool discarding)
+    {
+        using var save = Command(db, tx, """
+            INSERT INTO claude_cursor(scope,binding,position,records,state,mac,discarding) VALUES($s,$b,$p,$n,$v,$m,$d)
+            ON CONFLICT(scope) DO UPDATE SET position=excluded.position,records=excluded.records,state=excluded.state,mac=excluded.mac,discarding=excluded.discarding
+            """, ("$s", scope), ("$b", binding), ("$p", end), ("$n", count), ("$v", state), ("$m", Tag(discarding ? "state-discard" : "state", end, count, [], state)), ("$d", discarding ? 1 : 0));
+        save.ExecuteNonQuery();
     }
     private ClaudeCommit AppendCore(long start, long end, ReadOnlyMemory<byte> row, ClaudeGapKind? gap, bool discarding)
     {
@@ -191,7 +300,7 @@ public sealed class ClaudeJournal : IDisposable
             using var db = Open();
             using var tx = db.BeginTransaction(deferred: false);
             var current = Load(db, tx);
-            var digest = gap is { } kind ? Tag("reader-gap-" + kind + (discarding ? "-discard" : "-complete"), start, end, [], []) : HMACSHA256.HashData(macKey, row.Span);
+            var digest = Digest(start, end, row, gap, discarding);
             if (start < current.Position)
             {
                 using var read = Command(db, tx, "SELECT end,digest,length(payload),payload,mac FROM claude_receipt WHERE scope=$s AND start=$a",
@@ -221,14 +330,8 @@ public sealed class ClaudeJournal : IDisposable
             if (state.Length > payloadBudget || effects.Length > payloadBudget)
                 return new(JournalStatus.Capacity, current.Position, null);
             var count = current.Records + 1;
-            using (var receipt = Command(db, tx, "INSERT INTO claude_receipt VALUES($s,$a,$b,$d,$p,$m)",
-                ("$s", scope), ("$a", start), ("$b", end), ("$d", digest), ("$p", effects), ("$m", Tag("receipt", start, end, digest, effects))))
-                receipt.ExecuteNonQuery();
-            using (var save = Command(db, tx, """
-                INSERT INTO claude_cursor(scope,binding,position,records,state,mac,discarding) VALUES($s,$b,$p,$n,$v,$m,$d)
-                ON CONFLICT(scope) DO UPDATE SET position=excluded.position,records=excluded.records,state=excluded.state,mac=excluded.mac,discarding=excluded.discarding
-                """, ("$s", scope), ("$b", binding), ("$p", end), ("$n", count), ("$v", state), ("$m", Tag(discarding ? "state-discard" : "state", end, count, [], state)), ("$d", discarding ? 1 : 0)))
-                save.ExecuteNonQuery();
+            InsertReceipt(db, tx, start, end, digest, effects);
+            SaveCursor(db, tx, end, count, state, discarding);
             commitProbe?.Invoke(false);
             tx.Commit();
             commitProbe?.Invoke(true);

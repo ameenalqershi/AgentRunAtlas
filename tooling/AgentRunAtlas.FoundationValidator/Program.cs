@@ -38,36 +38,36 @@ static int Validate(string directory)
     if (!Directory.Exists(diagramRoot))
         errors.Add("Missing diagrams directory");
     else
-    foreach (var dir in Directory.EnumerateDirectories(diagramRoot))
-    {
-        var id = Path.GetFileName(dir);
-        Require(Regex.IsMatch(id, @"^[A-Z]+-[0-9]+$"), $"Invalid task ID {id}");
-        Require(ids.Add(id), $"Duplicate task directory {id}");
-        var sources = Directory.GetFiles(dir, "*.mmd");
-        Require(sources.Length > 0, $"No source for {id}");
-        foreach (var source in sources)
+        foreach (var dir in Directory.EnumerateDirectories(diagramRoot))
         {
-            diagrams++;
-            Require(File.ReadAllText(source).StartsWith("flowchart "), $"Invalid source {source}");
-            var svg = Path.ChangeExtension(source, ".svg");
-            var png = Path.ChangeExtension(source, ".png");
-            try
+            var id = Path.GetFileName(dir);
+            Require(Regex.IsMatch(id, @"^[A-Z]+-[0-9]+$"), $"Invalid task ID {id}");
+            Require(ids.Add(id), $"Duplicate task directory {id}");
+            var sources = Directory.GetFiles(dir, "*.mmd");
+            Require(sources.Length > 0, $"No source for {id}");
+            foreach (var source in sources)
             {
-                var xml = XDocument.Load(svg);
-                Require(xml.Root?.Name.LocalName == "svg" && xml.Root.Attribute("viewBox") is not null, $"Invalid SVG {svg}");
+                diagrams++;
+                Require(File.ReadAllText(source).StartsWith("flowchart "), $"Invalid source {source}");
+                var svg = Path.ChangeExtension(source, ".svg");
+                var png = Path.ChangeExtension(source, ".png");
+                try
+                {
+                    var xml = XDocument.Load(svg);
+                    Require(xml.Root?.Name.LocalName == "svg" && xml.Root.Attribute("viewBox") is not null, $"Invalid SVG {svg}");
+                }
+                catch (Exception e) when (e is IOException or System.Xml.XmlException)
+                { errors.Add($"SVG unreadable: {svg}"); }
+                try
+                {
+                    using var stream = File.OpenRead(png);
+                    Span<byte> signature = new byte[8];
+                    stream.ReadExactly(signature);
+                    Require(signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }), $"Invalid PNG {png}");
+                }
+                catch (IOException) { errors.Add($"PNG unreadable: {png}"); }
             }
-            catch (Exception e) when (e is IOException or System.Xml.XmlException)
-            { errors.Add($"SVG unreadable: {svg}"); }
-            try
-            {
-                using var stream = File.OpenRead(png);
-                Span<byte> signature = new byte[8];
-                stream.ReadExactly(signature);
-                Require(signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }), $"Invalid PNG {png}");
-            }
-            catch (IOException) { errors.Add($"PNG unreadable: {png}"); }
         }
-    }
     var manifest = At("docs/engineering/task-ids.txt");
     if (!File.Exists(manifest))
         errors.Add("Missing task ID manifest");

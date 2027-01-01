@@ -11,22 +11,28 @@ public enum MonitorSignal
     SessionObserved, SessionResumed, SessionEnded, ContextObserved,
     RunStarted, RunCompleted, RunFailed, TurnStarted, TurnCompleted, TurnFailed, TurnInterrupted, TurnStopped,
     ToolStarted, ToolCompleted, ToolFailed, ToolUnknown,
-    SubagentStarted, SubagentDetached, SubagentEnded, SubagentUnknown, ScopeLost, SourceGap, Unknown
+    SubagentStarted, SubagentDetached, SubagentEnded, SubagentUnknown, ScopeLost, SourceGap, Unknown, AttentionRequested
 }
 
 /// <summary>Normalized metadata from a committed provider receipt, never a raw payload.
 /// An inferred turn ID identifies an observation, not a provider-native turn.</summary>
 public sealed record MonitorEvent(AtlasId Id, MonitorSignal Signal, DateTimeOffset? SourceAt = null,
     AtlasId? RunId = null, AtlasId? TurnId = null, AtlasId? CallId = null,
-    SessionKey? Parent = null, SessionKey? ForkedFrom = null, bool InferredTurn = false);
+    SessionKey? Parent = null, SessionKey? ForkedFrom = null, bool InferredTurn = false,
+    string? Tool = null, IReadOnlyList<AtlasId>? Paths = null);
 public sealed record MonitoredWork(MonitoredWorkKind Kind, AtlasId Id, ObservedWorkStatus ReportedStatus,
     AtlasId? RunId, AtlasId? TurnId, DateTimeOffset? SourceAt, DateTimeOffset ObservedAt,
-    bool Detached = false, bool InferredIdentity = false, bool TerminalSeen = false, DateTimeOffset? LastActivityAt = null);
+    bool Detached = false, bool InferredIdentity = false, bool TerminalSeen = false, DateTimeOffset? LastActivityAt = null,
+    DateTimeOffset? StartedAt = null, string? Tool = null, IReadOnlyList<AtlasId>? Paths = null);
 public sealed record SessionProjectionState(SessionKey Session, ObservedSessionStatus ReportedStatus,
     SessionKey? Parent, SessionKey? ForkedFrom, AtlasId? CurrentRun, AtlasId? CurrentTurn, AtlasId? CurrentTurnFeed,
     DateTimeOffset? LastObservedAt, DateTimeOffset? LastActivityAt, DateTimeOffset? LastSourceAt,
     long LateEvents, IReadOnlyList<MonitoredWork> Work)
 {
+    /// <summary>Settled work items dropped to stay within the projection budget.</summary>
+    public long CompactedWork { get; init; }
+    /// <summary>The provider reported that it waits for the person. Any later work clears it.</summary>
+    public bool NeedsAttention { get; init; }
     public static SessionProjectionState Discovered(SessionKey session) =>
         new(session, ObservedSessionStatus.Discovered, null, null, null, null, null, null, null, null, 0, []);
 }
@@ -35,6 +41,8 @@ public sealed record SessionMonitorView(SessionKey Session, ObservedSessionStatu
     SessionKey? Parent, SessionKey? ForkedFrom, DateTimeOffset? LastActivityAt, long LateEvents, IReadOnlyList<MonitoredWorkView> Work)
 {
     public EvidenceKind Evidence => EvidenceKind.Reported;
+    public long CompactedWork { get; init; }
+    public bool NeedsAttention { get; init; }
 }
 
 /// <summary>Pure, bounded projection. Persistence must deduplicate event IDs and commit
@@ -89,7 +97,8 @@ public static class SessionProjection
             {
                 if (signal is not (MonitorSignal.TurnStopped or MonitorSignal.TurnInterrupted or MonitorSignal.TurnCompleted))
                     throw new ArgumentException("Work observation requires its own identity.");
-                return next with { ReportedStatus = ObservedSessionStatus.Unknown };
+                // A stop marker that follows an already closed turn repeats a known boundary.
+                return signal == MonitorSignal.TurnStopped ? next : next with { ReportedStatus = ObservedSessionStatus.Unknown };
             }
             work.TryGetValue((entity, id), out var prior);
             var status = Status(signal);
@@ -106,7 +115,15 @@ public static class SessionProjection
                 }
             }
             else if (work.Count >= MaxWorkItems)
-                throw new InvalidOperationException("Monitor capacity reached; archive before continuing.");
+            {
+                // Long sessions settle thousands of calls. Drop the oldest settled item and count
+                // it; running work is never dropped.
+                var settled = work.Values.Where(w => !Active(w) && !(w.Detached && w.ReportedStatus == ObservedWorkStatus.Running))
+                    .OrderBy(w => Terminal(w.ReportedStatus) ? 0 : 1).ThenBy(w => w.ObservedAt).ThenBy(w => w.SourceAt).FirstOrDefault()
+                    ?? throw new InvalidOperationException("Monitor capacity reached; too many concurrent work items.");
+                work.Remove((settled.Kind, settled.Id));
+                next = next with { CompactedWork = checked(next.CompactedWork + 1) };
+            }
             bool terminalSeen = prior?.TerminalSeen == true || Terminal(status);
             if (prior is null && retrospective && status == ObservedWorkStatus.Running)
                 status = ObservedWorkStatus.Unknown;
@@ -117,7 +134,9 @@ public static class SessionProjection
                 attributedTurn, sourceAt ?? prior?.SourceAt, observedAt,
                 signal == MonitorSignal.SubagentDetached || prior?.Detached == true,
                 observation.InferredTurn || prior?.InferredIdentity == true, terminalSeen,
-                freshActivity ? observedAt : prior?.LastActivityAt);
+                freshActivity ? observedAt : prior?.LastActivityAt,
+                prior?.StartedAt ?? (status == ObservedWorkStatus.Running ? sourceAt ?? observedAt : null),
+                observation.Tool ?? prior?.Tool, observation.Paths ?? prior?.Paths);
             work[(entity, id)] = item;
             if (signal == MonitorSignal.RunStarted && !retrospective)
                 next = next with { CurrentRun = id };
@@ -139,6 +158,7 @@ public static class SessionProjection
                 if (next.CurrentRun == id)
                     next = next with { CurrentRun = null, CurrentTurn = null, CurrentTurnFeed = null };
             }
+            next = next with { NeedsAttention = false };
             next = next with { ReportedStatus = work.Values.Any(Active) ? ObservedSessionStatus.Active : ObservedSessionStatus.Idle };
         }
         else
@@ -154,9 +174,12 @@ public static class SessionProjection
                     next = next with { ReportedStatus = ObservedSessionStatus.Active };
                     break;
                 case MonitorSignal.SessionEnded:
-                    next = next with { ReportedStatus = ObservedSessionStatus.Ended, CurrentRun = null, CurrentTurn = null, CurrentTurnFeed = null };
+                    next = next with { ReportedStatus = ObservedSessionStatus.Ended, NeedsAttention = false, CurrentRun = null, CurrentTurn = null, CurrentTurnFeed = null };
                     foreach (var pair in work.Where(w => !Terminal(w.Value.ReportedStatus)).ToArray())
                         work[pair.Key] = pair.Value with { ReportedStatus = ObservedWorkStatus.Unknown };
+                    break;
+                case MonitorSignal.AttentionRequested:
+                    next = next with { NeedsAttention = true };
                     break;
                 case MonitorSignal.ContextObserved:
                     // Context alone does not assert that a turn has started or completed.
@@ -191,7 +214,8 @@ public static class SessionProjection
             Terminal(w.ReportedStatus) || current && w.LastActivityAt is { } activity && now >= activity &&
                 now >= w.ObservedAt && now - activity < staleAfter
                 ? w.ReportedStatus : ObservedWorkStatus.Unknown)).ToArray();
-        return new(state.Session, status, freshness, state.Parent, state.ForkedFrom, state.LastActivityAt, state.LateEvents, work);
+        return new(state.Session, status, freshness, state.Parent, state.ForkedFrom, state.LastActivityAt, state.LateEvents, work)
+        { CompactedWork = state.CompactedWork, NeedsAttention = state.NeedsAttention && current };
     }
 
     private static bool Active(MonitoredWork work) => !work.Detached && work.ReportedStatus is ObservedWorkStatus.Running or ObservedWorkStatus.Waiting;

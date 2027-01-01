@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgentRunAtlas.Domain;
+using AgentRunAtlas.Security.Redaction;
 
 namespace AgentRunAtlas.Providers.Codex;
 
@@ -13,9 +14,11 @@ public enum CodexEffectKind
     ToolStarted, ToolCompleted, ToolFailed, ToolOutcomeUnknown,
     PatchStarted, PatchCompleted, PatchFailed, ScopeUnavailable, SourceGap, Unknown
 }
+/// <param name="Tool">Name from the public tool vocabulary, never a custom or server name.</param>
+/// <param name="Paths">Keyed identities of files named by a patch, never raw paths.</param>
 public sealed record CodexEffect(AtlasId Id, CodexEffectKind Kind, DateTimeOffset? At,
     AtlasId? TurnId = null, AtlasId? CallId = null, AtlasId? ParentSessionId = null,
-    AtlasId? ForkedFromSessionId = null)
+    AtlasId? ForkedFromSessionId = null, string? Tool = null, IReadOnlyList<AtlasId>? Paths = null)
 {
     public EvidenceKind Evidence => EvidenceKind.Reported;
 }
@@ -35,8 +38,9 @@ internal sealed record CodexState(bool Authorized, AtlasId? Turn, Dictionary<str
 /// Use CodexJournal when context must survive a restart.</summary>
 public sealed class CodexAdapter : IDisposable
 {
-    public const int MaxRowBytes = 64 * 1024, MaxPendingCalls = 256;
+    public const int MaxRowBytes = 1024 * 1024, MaxPendingCalls = 256, MaxChangedPaths = 16;
     private readonly byte[] key;
+    private readonly ProjectPathIdentity paths;
     private readonly Guid providerSession;
     private readonly string approvedRoot;
     private CodexState state = CodexState.Empty();
@@ -54,6 +58,7 @@ public sealed class CodexAdapter : IDisposable
         this.providerSession = providerSession;
         approvedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(approvedWorkingRoot));
         key = HMACSHA256.HashData(ownerKey, Encoding.UTF8.GetBytes($"atlas-codex-v1|{device}|{project}"));
+        paths = new(ownerKey, device, project, approvedRoot);
         Session = new(device, project, AgentProvider.CodexCli, Identity("session", providerSession.ToString("D")));
     }
 
@@ -81,10 +86,10 @@ public sealed class CodexAdapter : IDisposable
                 var next = state with { Pending = new(state.Pending) };
                 var at = Timestamp(Text(row, "timestamp"));
                 void Emit(CodexEffectKind kind, AtlasId? turn = null, AtlasId? call = null,
-                    AtlasId? parent = null, AtlasId? fork = null, string? semantic = null)
+                    AtlasId? parent = null, AtlasId? fork = null, string? semantic = null, string? tool = null, IReadOnlyList<AtlasId>? changed = null)
                 {
                     var identity = semantic ?? FormattableString.Invariant($"{generation}|{position}|{effects.Count}");
-                    effects.Add(new(Identity("effect", $"{providerSession:D}|{kind}|{identity}"), kind, at, turn, call, parent, fork));
+                    effects.Add(new(Identity("effect", $"{providerSession:D}|{kind}|{identity}"), kind, at, turn, call, parent, fork, tool, changed));
                 }
                 void LoseScope()
                 {
@@ -162,7 +167,9 @@ public sealed class CodexAdapter : IDisposable
                         if (next.Pending.Count >= MaxPendingCalls)
                             throw new CodexCapacityException();
                         next.Pending.Add(call.ToString(), new(turn, patch));
-                        Emit(patch ? CodexEffectKind.PatchStarted : CodexEffectKind.ToolStarted, turn, call, semantic: call.ToString());
+                        Emit(patch ? CodexEffectKind.PatchStarted : CodexEffectKind.ToolStarted, turn, call, semantic: call.ToString(),
+                            tool: patch ? "apply_patch" : Text(payload, "type") == "exec_command_begin" ? "shell" : ToolVocabulary.Normalize(Text(payload, "name")),
+                            changed: patch ? ChangedPaths(payload) : null);
                     }
                 }
                 else if ((type == "response_item" && Text(payload, "type") is "function_call_output" or "custom_tool_call_output") ||
@@ -174,7 +181,7 @@ public sealed class CodexAdapter : IDisposable
                     next.Pending.TryGetValue(call.ToString(), out var prior);
                     var turn = prior?.Turn ?? Turn(payload, null);
                     bool patch = prior?.Patch == true || Text(payload, "type") == "patch_apply_end";
-                    bool? success = Outcome(payload);
+                    bool? success = Outcome(payload) ?? EnvelopeOutcome(payload);
                     var kind = success switch
                     {
                         true => patch ? CodexEffectKind.PatchCompleted : CodexEffectKind.ToolCompleted,
@@ -215,6 +222,25 @@ public sealed class CodexAdapter : IDisposable
         state = CodexState.Empty();
         return new(CodexRowStatus.Rejected,
             [new(Identity("gap", $"{providerSession:D}|{generation}|{position}"), CodexEffectKind.SourceGap, null)], "source-gap");
+    }
+    /// <summary>Reads only the file headers of a bounded patch. Patch bodies are never kept.</summary>
+    private AtlasId[]? ChangedPaths(JsonElement payload)
+    {
+        var raw = new List<string>();
+        if (Property(payload, "changes") is { ValueKind: JsonValueKind.Object } changes)
+            raw.AddRange(changes.EnumerateObject().Take(MaxChangedPaths).Select(p => p.Name));
+        else if (Text(payload, "input") is { } patch)
+            foreach (var line in patch.AsSpan().EnumerateLines())
+            {
+                foreach (var marker in (string[])["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "])
+                    if (line.StartsWith(marker, StringComparison.Ordinal) && line.Length <= ProjectPathIdentity.MaxPathLength)
+                        raw.Add(line[marker.Length..].Trim().ToString());
+                if (raw.Count >= MaxChangedPaths)
+                    break;
+            }
+        // Relative patch paths use the approved root; a nested working directory is not tracked.
+        var ids = raw.Select(path => paths.Identify(path, approvedRoot)).OfType<AtlasId>().Distinct().ToArray();
+        return ids.Length == 0 ? null : ids;
     }
     private AtlasId? Turn(JsonElement value, AtlasId? fallback)
     {
@@ -262,6 +288,22 @@ public sealed class CodexAdapter : IDisposable
         // Arbitrary tool output is deliberately not parsed for success-looking text.
         return null;
     }
+    // Codex serializes shell results as {"output": "...", "metadata": {"exit_code": N}}. Only
+    // that envelope's numeric exit code counts; the text that the command printed never does.
+    private static bool? EnvelopeOutcome(JsonElement payload)
+    {
+        if (Text(payload, "type") is not ("function_call_output" or "custom_tool_call_output") ||
+            Text(payload, "output") is not { Length: > 1 } output || output[0] != '{')
+            return null;
+        try
+        {
+            using var envelope = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 8 });
+            var metadata = Property(envelope.RootElement, "metadata");
+            return Text(envelope.RootElement, "output") is not null && Unique(envelope.RootElement) &&
+                Property(metadata, "exit_code") is { ValueKind: JsonValueKind.Number } exit && exit.TryGetInt32(out var code) ? code == 0 : null;
+        }
+        catch (JsonException) { return null; }
+    }
     private static bool HasError(JsonElement value) =>
         Property(value, "error").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.False) ||
         Property(value, "is_error").ValueKind == JsonValueKind.True;
@@ -280,15 +322,15 @@ public sealed class CodexAdapter : IDisposable
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in value.EnumerateObject())
-            if (!names.Add(p.Name) || !Unique(p.Value))
-                return false;
+                if (!names.Add(p.Name) || !Unique(p.Value))
+                    return false;
         }
         else if (value.ValueKind == JsonValueKind.Array)
             foreach (var item in value.EnumerateArray())
-            if (!Unique(item))
-                return false;
+                if (!Unique(item))
+                    return false;
         return true;
     }
     private static CodexRow Rejected(string diagnostic) => new(CodexRowStatus.Rejected, [], diagnostic);
-    public void Dispose() { lock (gate) { disposed = true; CryptographicOperations.ZeroMemory(key); state = CodexState.Empty(); } }
+    public void Dispose() { lock (gate) { disposed = true; CryptographicOperations.ZeroMemory(key); paths.Dispose(); state = CodexState.Empty(); } }
 }

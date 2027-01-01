@@ -10,24 +10,38 @@ namespace AgentRunAtlas.Monitoring;
 public sealed record MonitorPage(SessionKey Session, AtlasId Feed, long After, long Next,
     IReadOnlyList<MonitorEvent> Events);
 public enum MonitorCommit { Applied, Replayed }
+/// <summary>One committed observation in project-wide order. Metadata only.</summary>
+public sealed record MonitorActivity(SessionKey Session, MonitorSignal Signal, DateTimeOffset? SourceAt,
+    DateTimeOffset ObservedAt, bool Historical, AtlasId? CallId = null, string? Tool = null, IReadOnlyList<AtlasId>? Paths = null);
+public sealed record MonitorActivityEntry(long Sequence, MonitorActivity Activity);
+/// <summary>A reader whose position is below <paramref name="Floor"/> missed compacted rows and must
+/// reload a snapshot instead of continuing.</summary>
+public sealed record MonitorActivityPage(long Floor, long HighWatermark, long Next, IReadOnlyList<MonitorActivityEntry> Entries);
+public sealed record MonitorSnapshot(long Sequence, IReadOnlyList<SessionProjectionState> Sessions);
 
 /// <summary>Private local metadata storage. Projection, deduplication and consumer
 /// checkpoint are committed together. A caller must supply a committed provider page.</summary>
 public sealed class SessionMonitorStore : IDisposable
 {
-    public const int MaxEventsPerPage = 1024, MaxEventsPerSession = 32768, MaxSessions = 4096;
-    private const int MaxPayload = 512 * 1024;
+    public const int MaxEventsPerPage = 1024, MaxEventsPerSession = 262144, MaxSessions = 4096,
+        MaxActivityPage = 1024, DefaultActivityRetention = 100_000;
+    private const int MaxPayload = 1024 * 1024, MaxActivityPayload = 8192, PruneSlack = 1024;
     private readonly string connection;
     private readonly byte[] key;
     private readonly object gate = new();
     private readonly Action<bool>? commitProbe;
+    private readonly int activityRetention;
     private bool disposed;
 
-    public SessionMonitorStore(string privateDatabase, ReadOnlySpan<byte> ownerKey)
-        : this(privateDatabase, ownerKey, null) { }
+    public SessionMonitorStore(string privateDatabase, ReadOnlySpan<byte> ownerKey, int activityRetention = DefaultActivityRetention)
+        : this(privateDatabase, ownerKey, null, activityRetention) { }
 
-    internal SessionMonitorStore(string privateDatabase, ReadOnlySpan<byte> ownerKey, Action<bool>? commitProbe)
+    internal SessionMonitorStore(string privateDatabase, ReadOnlySpan<byte> ownerKey, Action<bool>? commitProbe,
+        int activityRetention = DefaultActivityRetention)
     {
+        if (activityRetention is < 1 or > 1_000_000)
+            throw new ArgumentOutOfRangeException(nameof(activityRetention));
+        this.activityRetention = activityRetention;
         if (!Path.IsPathFullyQualified(privateDatabase) || ownerKey.Length != 32)
             throw new ArgumentException("Private absolute database and 32-byte owner key required.");
         key = HMACSHA256.HashData(ownerKey, "atlas-session-monitor-v1"u8);
@@ -40,6 +54,8 @@ public sealed class SessionMonitorStore : IDisposable
             CREATE TABLE IF NOT EXISTS monitor_feed(scope TEXT NOT NULL,feed TEXT NOT NULL,position INTEGER NOT NULL,mac BLOB NOT NULL,PRIMARY KEY(scope,feed));
             CREATE TABLE IF NOT EXISTS monitor_seen(scope TEXT NOT NULL,id TEXT NOT NULL,digest BLOB NOT NULL,PRIMARY KEY(scope,id));
             CREATE TABLE IF NOT EXISTS monitor_page(scope TEXT NOT NULL,feed TEXT NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,digest BLOB NOT NULL,PRIMARY KEY(scope,feed,start));
+            CREATE TABLE IF NOT EXISTS monitor_activity(sequence INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,payload BLOB NOT NULL,mac BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS monitor_activity_scope ON monitor_activity(scope,sequence);
             """);
         schema.ExecuteNonQuery();
         tx.Commit();
@@ -66,6 +82,82 @@ public sealed class SessionMonitorStore : IDisposable
             using var db = Open();
             using var tx = db.BeginTransaction(deferred: true);
             return Load(db, tx, session);
+        }
+    }
+
+    /// <summary>All sessions plus the activity sequence they include, from one transaction, so a
+    /// client can load this and then follow activity without a hole or an overlap.</summary>
+    public MonitorSnapshot ReadSnapshot()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: true);
+            var (_, high) = ActivityBounds(db, tx);
+            var states = new List<SessionProjectionState>();
+            using var query = Command(db, tx, "SELECT scope,length(payload),payload,mac FROM monitor_session ORDER BY scope LIMIT $l", ("$l", MaxSessions + 1));
+            using var row = query.ExecuteReader();
+            while (row.Read())
+            {
+                if (states.Count == MaxSessions)
+                    throw new InvalidDataException("Monitor session budget exceeded.");
+                states.Add(ReadState(row.GetString(0), row.GetInt64(1), (byte[])row.GetValue(2), (byte[])row.GetValue(3)));
+            }
+            return new(high, states.AsReadOnly());
+        }
+    }
+
+    public MonitorActivityPage ReadActivity(long after, int limit = 256, SessionKey? session = null)
+    {
+        if (after < 0 || limit is < 1 or > MaxActivityPage)
+            throw new ArgumentOutOfRangeException(nameof(limit));
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: true);
+            var (floor, high) = ActivityBounds(db, tx);
+            var entries = new List<MonitorActivityEntry>();
+            using var query = session is null
+                ? Command(db, tx, "SELECT sequence,scope,length(payload),payload,mac FROM monitor_activity WHERE sequence>$a ORDER BY sequence LIMIT $l", ("$a", after), ("$l", limit))
+                : Command(db, tx, "SELECT sequence,scope,length(payload),payload,mac FROM monitor_activity WHERE scope=$s AND sequence>$a ORDER BY sequence LIMIT $l",
+                    ("$s", Scope(session)), ("$a", after), ("$l", limit));
+            using var row = query.ExecuteReader();
+            while (row.Read())
+            {
+                if (row.GetInt64(2) is < 1 or > MaxActivityPayload)
+                    throw new InvalidDataException("Invalid monitor activity size.");
+                var payload = (byte[])row.GetValue(3);
+                Authenticate((byte[])row.GetValue(4), Tag(row.GetString(1), "activity", payload));
+                var activity = JsonSerializer.Deserialize<MonitorActivity>(payload) ?? throw new InvalidDataException("Missing monitor activity.");
+                if (Scope(activity.Session) != row.GetString(1) || !Enum.IsDefined(activity.Signal))
+                    throw new InvalidDataException("Invalid monitor activity scope.");
+                entries.Add(new(row.GetInt64(0), activity));
+            }
+            return new(floor, high, entries.Count == limit ? entries[^1].Sequence : Math.Max(after, high), entries.AsReadOnly());
+        }
+    }
+
+    /// <summary>Deletes everything that this store derived for one session. Returns false when it
+    /// holds nothing. The caller also removes provider journals and stops the feed, or the
+    /// session is projected again from them.</summary>
+    public bool Delete(SessionKey session)
+    {
+        var scope = Scope(session);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            using var db = Open();
+            using var tx = db.BeginTransaction(deferred: false);
+            int removed = 0;
+            foreach (var table in (string[])["monitor_session", "monitor_feed", "monitor_seen", "monitor_page", "monitor_activity"])
+            {
+                using var delete = Command(db, tx, $"DELETE FROM {table} WHERE scope=$s", ("$s", scope));
+                removed += delete.ExecuteNonQuery();
+            }
+            tx.Commit();
+            return removed != 0;
         }
     }
 
@@ -126,6 +218,13 @@ public sealed class SessionMonitorStore : IDisposable
                 using var remember = Command(db, tx, "INSERT INTO monitor_seen VALUES($s,$i,$d)",
                     ("$s", scope), ("$i", observation.Id.ToString()), ("$d", fingerprint));
                 remember.ExecuteNonQuery();
+                var activity = JsonSerializer.SerializeToUtf8Bytes(new MonitorActivity(page.Session, observation.Signal,
+                    observation.SourceAt, observedAt, historical, observation.CallId, observation.Tool, observation.Paths));
+                if (activity.Length > MaxActivityPayload)
+                    throw new InvalidOperationException("Monitor activity payload exceeds its budget.");
+                using var record = Command(db, tx, "INSERT INTO monitor_activity(scope,payload,mac) VALUES($s,$p,$m)",
+                    ("$s", scope), ("$p", activity), ("$m", Tag(scope, "activity", activity)));
+                record.ExecuteNonQuery();
             }
             var payload = JsonSerializer.SerializeToUtf8Bytes(state);
             if (payload.Length > MaxPayload)
@@ -145,6 +244,12 @@ public sealed class SessionMonitorStore : IDisposable
             using (var save = Command(db, tx, "INSERT INTO monitor_page VALUES($s,$f,$a,$e,$d)",
                 ("$s", scope), ("$f", page.Feed.ToString()), ("$a", page.After), ("$e", page.Next), ("$d", digest)))
                 save.ExecuteNonQuery();
+            var (floor, high) = ActivityBounds(db, tx);
+            if (high - floor > activityRetention + PruneSlack)
+            {
+                using var prune = Command(db, tx, "DELETE FROM monitor_activity WHERE sequence<=$f", ("$f", high - activityRetention));
+                prune.ExecuteNonQuery();
+            }
             cancellationToken.ThrowIfCancellationRequested();
             commitProbe?.Invoke(false);
             tx.Commit();
@@ -164,12 +269,15 @@ public sealed class SessionMonitorStore : IDisposable
                 throw new InvalidDataException("Monitor projection missing for committed position.");
             return SessionProjectionState.Discovered(session);
         }
-        if (row.GetInt64(0) is < 1 or > MaxPayload)
+        return ReadState(scope, row.GetInt64(0), (byte[])row.GetValue(1), (byte[])row.GetValue(2));
+    }
+    private SessionProjectionState ReadState(string scope, long length, byte[] payload, byte[] mac)
+    {
+        if (length is < 1 or > MaxPayload)
             throw new InvalidDataException("Invalid monitor state size.");
-        var payload = (byte[])row.GetValue(1);
-        Authenticate((byte[])row.GetValue(2), Tag(scope, "state", payload));
+        Authenticate(mac, Tag(scope, "state", payload));
         var state = JsonSerializer.Deserialize<SessionProjectionState>(payload) ?? throw new InvalidDataException("Missing monitor state.");
-        if (state.Session != session || state.Work is null || state.Work.Count > SessionProjection.MaxWorkItems)
+        if (Scope(state.Session) != scope || state.Work is null || state.Work.Count > SessionProjection.MaxWorkItems)
             throw new InvalidDataException("Invalid monitor state scope.");
         return state;
     }
@@ -186,6 +294,18 @@ public sealed class SessionMonitorStore : IDisposable
             throw new InvalidDataException("Invalid monitor position.");
         Authenticate((byte[])row.GetValue(1), PositionTag(scope, feed, position));
         return position;
+    }
+    // AUTOINCREMENT never reuses a sequence, so the floor is the last pruned or deleted-from-front row.
+    private static (long Floor, long High) ActivityBounds(SqliteConnection db, SqliteTransaction tx)
+    {
+        using var query = Command(db, tx, """
+            SELECT (SELECT min(sequence) FROM monitor_activity),
+                   coalesce((SELECT seq FROM sqlite_sequence WHERE name='monitor_activity'),0)
+            """);
+        using var row = query.ExecuteReader();
+        row.Read();
+        long high = row.GetInt64(1);
+        return (row.IsDBNull(0) ? high : row.GetInt64(0) - 1, high);
     }
     private static long Count(SqliteConnection db, SqliteTransaction tx, string sql, string scope)
     {

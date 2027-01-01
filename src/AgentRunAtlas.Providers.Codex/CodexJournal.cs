@@ -16,7 +16,7 @@ public sealed record CodexEffectPage(long HighWatermark, long NextSequence, IRea
 /// trusted directory; this journal does not publish to the shared EVT store or API.</summary>
 public sealed class CodexJournal : ILogBatchCommitter, IDisposable
 {
-    private const int MaxStateBytes = 256 * 1024, MaxRecords = 32768;
+    private const int MaxStateBytes = 256 * 1024, MaxRecords = 262144;
     private readonly string connectionString, scope, approvedRoot, binding;
     private readonly byte[] ownerKey, macKey;
     private readonly AtlasId device, project;
@@ -194,7 +194,7 @@ public sealed class CodexJournal : ILogBatchCommitter, IDisposable
             long next = afterSequence;
             while (rows.Read())
             {
-                if (rows.GetInt64(2) is < 1 or > 2048)
+                if (rows.GetInt64(2) is < 1 or > 4096)
                     throw new InvalidDataException("Invalid effect size.");
                 var payload = (byte[])rows.GetValue(3);
                 Authenticate((byte[])rows.GetValue(4), Tag("effect|" + rows.GetString(1), payload));

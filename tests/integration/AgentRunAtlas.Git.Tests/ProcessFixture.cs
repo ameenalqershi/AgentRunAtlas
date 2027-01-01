@@ -79,8 +79,8 @@ internal static class ProcessFixture
                 else if (mode == "protocol-longref")
                     Console.WriteLine(sha + "\0refs/heads/" + new string('x', 1024));
                 else if (mode == "protocol-manyrefs")
-                for (int i = 0; i < 4097; i++)
-                    Console.WriteLine(sha + "\0refs/heads/b" + i);
+                    for (int i = 0; i < 4097; i++)
+                        Console.WriteLine(sha + "\0refs/heads/b" + i);
                 else if (mode == "protocol-duplicateref")
                 { Console.WriteLine(sha + "\0refs/heads/trunk"); Console.WriteLine(sha + "\0refs/heads/trunk"); }
                 else if (mode == "protocol-namespace")

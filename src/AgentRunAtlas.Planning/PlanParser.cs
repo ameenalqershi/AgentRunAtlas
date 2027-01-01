@@ -182,8 +182,8 @@ public static partial class PlanParser
             if (c.Files.Count == 0)
                 warnings.Add(new("missing-files", c.Line));
             foreach (var t in c.Tasks)
-            if (t.Status == PlanStatus.Done && t.Tech is null)
-                warnings.Add(new("uncited-done", t.Line));
+                if (t.Status == PlanStatus.Done && t.Tech is null)
+                    warnings.Add(new("uncited-done", t.Line));
         }
         var queue = new Queue<string>(degrees.Where(x => x.Value == 0).Select(x => x.Key));
         int visited = 0;
