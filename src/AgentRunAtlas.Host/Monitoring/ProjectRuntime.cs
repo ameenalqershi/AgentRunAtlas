@@ -1,15 +1,18 @@
 using AgentRunAtlas.Api.Dashboard;
 using AgentRunAtlas.Contracts;
+using AgentRunAtlas.Coordination;
 using AgentRunAtlas.Domain;
 using AgentRunAtlas.FileSystem;
 using AgentRunAtlas.Git;
 using AgentRunAtlas.Graph;
+using AgentRunAtlas.Host.Insights;
 using AgentRunAtlas.Host.State;
 using AgentRunAtlas.Monitoring;
 using AgentRunAtlas.Planning;
 using AgentRunAtlas.Providers.Generic;
 using AgentRunAtlas.Runtime.Monitoring;
 using AgentRunAtlas.Security.Redaction;
+using AgentRunAtlas.Verification;
 using Microsoft.Data.Sqlite;
 
 namespace AgentRunAtlas.Host.Monitoring;
@@ -31,6 +34,9 @@ public sealed partial class ProjectRuntime : IAsyncDisposable
     private readonly ProjectFileMonitor files;
     private readonly FileActivityJournal fileJournal;
     private readonly ReadOnlyGit? git;
+    private readonly AtlasState state;
+    private readonly EvidenceLedger evidence;
+    private readonly CoordinationStore coordination;
     private readonly SourceWatcher[] watchers;
     private readonly SemaphoreSlim sourceGate = new(1, 1);
     private readonly CancellationTokenSource stopping = new();
@@ -56,7 +62,7 @@ public sealed partial class ProjectRuntime : IAsyncDisposable
 
     public ProjectRuntime(ProjectRegistration registration, AtlasState state, RuntimeOptions options, string? gitExecutable)
     {
-        (Registration, this.options) = (registration, options);
+        (Registration, this.options, this.state) = (registration, options, state);
         ownerKey = state.CopyOwnerKey();
         directory = state.ProjectDirectory(registration.ProjectId);
         var created = new Stack<IDisposable>();
@@ -75,6 +81,8 @@ public sealed partial class ProjectRuntime : IAsyncDisposable
             files = Own(new ProjectFileMonitor(registration.Root, new WatchPolicy(4096, 200_000, 64,
                 [".venv", "venv", "__pycache__", ".tox", ".gradle", ".idea", "target", "coverage", "TestResults", ".mypy_cache", ".pytest_cache", ".terraform", ".turbo", "Pods"], watcherBudget: 64)));
             fileJournal = Own(new FileActivityJournal(PrivateFiles.Reserve(Path.Combine(directory, "files.sqlite")), registration.Id, ownerKey));
+            evidence = Own(ProjectStores.Evidence(state, registration.Id, options.Clock));
+            coordination = ProjectStores.Coordination(state, registration.Id, options.Clock);
             git = gitExecutable is null ? null : new ReadOnlyGit(gitExecutable);
             retired = ReadRetired();
             watchers = registration.Logs.Select(log => Own(new SourceWatcher(log, registration, state.DeviceId, ownerKey,
@@ -365,6 +373,7 @@ public sealed partial class ProjectRuntime : IAsyncDisposable
         normalizer.Dispose();
         ingress.Dispose();
         store.Dispose();
+        evidence.Dispose();
         sourceGate.Dispose();
         stopping.Dispose();
         System.Security.Cryptography.CryptographicOperations.ZeroMemory(ownerKey);

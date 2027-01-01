@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <ProjectReference Include="../AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentRunAtlas.Coordination.Tests" />
+  </ItemGroup>
+</Project>

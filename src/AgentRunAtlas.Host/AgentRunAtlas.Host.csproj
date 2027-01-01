@@ -8,6 +8,8 @@
     <ProjectReference Include="../AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Node/AgentRunAtlas.Node.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Intelligence/AgentRunAtlas.Intelligence.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Integrations/AgentRunAtlas.Integrations.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />

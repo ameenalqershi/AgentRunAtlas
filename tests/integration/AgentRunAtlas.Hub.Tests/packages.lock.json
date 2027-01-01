@@ -29,6 +29,19 @@
         "resolved": "3.1.5",
         "contentHash": "tKi7dSTwP4m5m9eXPM2Ime4Kn7xNf4x4zT9sdLO/G4hZVnQCRiMTWoSZqI/pYTVeI27oPPqHBKYI/DjJ9GsYgA=="
       },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.9.0",
+        "contentHash": "jMNOo+uoBGiWbZ6Wx0dqU93r5WD4P5WnIRZdoz67RP5N09OUetHgAbo4L7hihOH1NHdD2TgW5/l+SP4gQukwww=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Transitive",
+        "resolved": "5.13.0",
+        "contentHash": "3Yh1eSLhMvki0prAEsJPJpp4dl+k3XrGpWwF9mc5aZXJmoHgnM72WoW8rRr+GpYe+L7+tw6mnI36PCR8Q8Fj+w==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
+        }
+      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "18.13.0",
@@ -40,6 +53,25 @@
         "contentHash": "urQtOA8DwfmcgTXWWyXznvk1UkVkYDz8it3AT/6G6EZ5CREjBnPUFnX0OTB43qVeLRYau5ns1CZy5xsi9VA5zw==",
         "dependencies": {
           "SQLitePCLRaw.core": "2.1.14"
+        }
+      },
+      "Microsoft.Extensions.AI.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.1.0",
+        "contentHash": "LM+MEQoOk7r+QPXSWPePg6WY9qYKLa2kDyzsV6lkpoMCSifrrO5+XlqFmOPKRnqRQKjssVznBtRc2KkAC9U23A=="
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "mvuQFlzKlwR+g6igrL1So6G1IpOCDwbAHe46fMoynN1nE9G9QS8v6AZYiefkUYS0wq91kr69AgMufn0MuvvDig=="
+      },
+      "Microsoft.Extensions.Logging.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "j+PCC0f+zoadnp5WKUi3nEXgKRzT9YngpHyxxcYeWyf9HnJIbnOYRKXfLnrUwtDhwuBvIiBcNMTNxs7tdeWo/A==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "11.0.1",
+          "System.Diagnostics.DiagnosticSource": "11.0.1"
         }
       },
       "Microsoft.TestPlatform.ObjectModel": {
@@ -81,6 +113,11 @@
         "dependencies": {
           "SQLitePCLRaw.core": "2.1.14"
         }
+      },
+      "System.Diagnostics.DiagnosticSource": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "ZoXxzRlqESIeIQTa849ROokip2026g20rvyfA5ogrOmhrxXqn7Sqs8Y2iI2vlVVBxACbKlGmIdxGGeRYlauikA=="
       },
       "xunit.abstractions": {
         "type": "Transitive",
@@ -139,6 +176,13 @@
       "agentrunatlas.contracts": {
         "type": "Project"
       },
+      "agentrunatlas.coordination": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Graph": "[0.6.0-preview.1, )",
+          "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
       "agentrunatlas.domain": {
         "type": "Project"
       },
@@ -164,6 +208,8 @@
           "AgentRunAtlas.FileSystem": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Git": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Graph": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Integrations": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Intelligence": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Monitoring": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Node": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Planning": "[0.6.0-preview.1, )"
@@ -175,6 +221,28 @@
           "AgentRunAtlas.Host": "[0.6.0-preview.1, )",
           "AgentRunAtlas.Node": "[0.6.0-preview.1, )",
           "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
+      "agentrunatlas.integrations": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Coordination": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Verification": "[0.6.0-preview.1, )"
+        }
+      },
+      "agentrunatlas.intelligence": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Git": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Graph": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Monitoring": "[0.6.0-preview.1, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )"
+        }
+      },
+      "agentrunatlas.mcp": {
+        "type": "Project",
+        "dependencies": {
+          "ModelContextProtocol.Core": "[2.5.0, )"
         }
       },
       "agentrunatlas.monitoring": {
@@ -253,11 +321,28 @@
           "Microsoft.Data.Sqlite": "[10.0.16, )"
         }
       },
+      "agentrunatlas.verification": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
       "atlas": {
         "type": "Project",
         "dependencies": {
           "AgentRunAtlas.Host": "[0.6.0-preview.1, )",
-          "AgentRunAtlas.Hub": "[0.6.0-preview.1, )"
+          "AgentRunAtlas.Hub": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Mcp": "[0.6.0-preview.1, )"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "CentralTransitive",
+        "requested": "[5.13.0, )",
+        "resolved": "5.13.0",
+        "contentHash": "vMvpCybWy/IpjAwV9ADLBalQ/QWxwNlqCodFgqAqChdIqj/J17Nfr4upaQgmWrKZf5MsBc+RwWw7WPG9/T3EyQ==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.13.0]"
         }
       },
       "Microsoft.Data.Sqlite": {
@@ -269,6 +354,16 @@
           "Microsoft.Data.Sqlite.Core": "10.0.16",
           "SQLitePCLRaw.bundle_e_sqlite3": "2.1.14",
           "SQLitePCLRaw.core": "2.1.14"
+        }
+      },
+      "ModelContextProtocol.Core": {
+        "type": "CentralTransitive",
+        "requested": "[2.5.0, )",
+        "resolved": "2.5.0",
+        "contentHash": "GoiMvkmhSmjaE8ZpxbVjCXvtbPV7iR8bqmNZ+GwtGA9t17MXzXv2lEsy6BW1JhivkXFAJYhJ5Ph8cd+rc11FTw==",
+        "dependencies": {
+          "Microsoft.Extensions.AI.Abstractions": "11.1.0",
+          "Microsoft.Extensions.Logging.Abstractions": "11.0.1"
         }
       }
     }

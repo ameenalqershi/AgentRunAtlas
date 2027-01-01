@@ -14,6 +14,7 @@ public sealed record RuntimeOptions
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan StaleAfter { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan HandoffWindow { get; init; } = TimeSpan.FromHours(4);
+    public TimeSpan ConflictWindow { get; init; } = TimeSpan.FromMinutes(30);
     /// <summary>Overrides for provider directories. Null uses the provider's own default.</summary>
     public string? ClaudeProjectsRoot { get; init; }
     public string? CodexSessionsRoot { get; init; }

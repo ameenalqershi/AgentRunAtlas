@@ -54,6 +54,11 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
                 "hooks" => HooksAsync(arguments, cancellationToken),
                 "emit" => EmitAsync(arguments, cancellationToken),
                 "token" => TokenAsync(arguments, cancellationToken),
+                "evidence" => EvidenceAsync(arguments, cancellationToken),
+                "tasks" => TasksAsync(arguments, cancellationToken),
+                "actions" => ActionsAsync(arguments, cancellationToken),
+                "insights" => InsightsAsync(arguments, cancellationToken),
+                "mcp" => McpAsync(arguments, cancellationToken),
                 "hub" => HubAsync(arguments, cancellationToken),
                 "node" => NodeAsync(arguments, cancellationToken),
                 "panel" => PanelAsync(arguments, cancellationToken),
@@ -139,12 +144,33 @@ public sealed partial class AtlasCli(TextWriter output, TextWriter error, TextRe
           atlas hooks install|uninstall claude [path]   Preview; --apply writes.
           atlas emit --project NAME [FILE] [--stream]   Send one event, or one per line.
           atlas token --project NAME         Create a short ingestion token.
+          atlas mcp [--project NAME]... [--hub]   Read-only MCP server on standard input and output.
           atlas panel [--project NAME] [--json] [--follow [--interval N] [--herdr]]
 
         Several computers
           atlas hub up [--listen IP:PORT --address HOST:PORT --allow-remote]
           atlas hub enroll|nodes|approve NODE|revoke NODE|forget PROJECT|open|status|stop
           atlas node join TICKET    Then share, unshare, status, rotate or leave.
+
+        Analysis and evidence
+          atlas insights changes|conflicts|timing [--project NAME] [--against BRANCH] [--json]
+          atlas evidence list|verify [--commit SHA] [--task ID] [--json]
+          atlas evidence add --subject TEXT [--kind check|review|claim | --file PATH] [--state STATE]
+          atlas evidence sync --repo OWNER/NAME     Read checks and reviews from GitHub.
+          atlas evidence gate [--commit SHA] [--task ID]
+          atlas evidence policy [--check NAME]... [--artifact NAME]... [--no-review] [--reset]
+
+        Coordination
+          atlas tasks list|audit
+          atlas tasks add ID --title TEXT --scope PATTERN...
+          atlas tasks update|cancel ID --revision N
+          atlas tasks claim ID --agent NAME [--minutes N]   Prints a lease token.
+          atlas tasks renew|release|check-scope ID --lease TOKEN [PATH...]
+          atlas tasks handoff ID --lease TOKEN --next TEXT [--receipt N]... [--blocker TEXT]...
+          atlas tasks accept HANDOFF --agent NAME
+          atlas actions list|allow KIND|disallow KIND
+          atlas actions propose KIND --task ID --lease TOKEN --reason TEXT [--target T] [--set NAME=VALUE]
+          atlas actions approve|deny|cancel|run PROPOSAL    Only a person can approve.
 
         Exit codes: 0 success, 1 failure, 2 usage, 3 no running host, 4 rejected.
         State is kept in ATLAS_HOME or the per-user state directory, never in a project.

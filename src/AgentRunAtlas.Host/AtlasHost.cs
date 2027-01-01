@@ -51,6 +51,11 @@ public sealed class AtlasHost : IAsyncDisposable
                 control.MapPost("/token", (string project, int? minutes) => runtime.Find(project) is null ? DashboardEndpoints.Problem(404, "not-found", "Not found.") :
                     minutes is < 1 or > 720 ? DashboardEndpoints.Problem(400, "invalid-range", "Choose 1 to 720 minutes.") :
                     Results.Ok(new { token = s.Access.Issue(AccessRights.Ingest, project, TimeSpan.FromMinutes(minutes ?? 60)).Token }));
+                control.MapPost("/changed", (string project) =>
+                {
+                    runtime.Find(project)?.Touch();
+                    return Results.NoContent();
+                });
                 control.MapGet("/node", () => Results.Ok(host!.agent?.Status ?? NodeAgentStatus.NotJoined));
             }, cancellationToken);
             host = new(state, options, hostLock, runtime, server);

@@ -35,6 +35,21 @@ public sealed class ArchitectureTests
              || name.StartsWith("System.Net.", StringComparison.Ordinal) || name.StartsWith("System.Text.Json", StringComparison.Ordinal)));
     }
 
+    /// <summary>Feature modules stay replaceable: only the hosts put them together.</summary>
+    [Theory]
+    [InlineData("Mcp", "")]
+    [InlineData("Intelligence", "Git Graph Monitoring")]
+    [InlineData("Verification", "")]
+    [InlineData("Coordination", "Graph")]
+    [InlineData("Integrations", "Coordination Verification")]
+    [InlineData("Node", "Contracts Monitoring Security")]
+    public void Feature_modules_reference_only_their_listed_modules(string module, string allowed)
+    {
+        var project = XDocument.Load(Path.Combine(RepositoryRoot(), "src", $"AgentRunAtlas.{module}", $"AgentRunAtlas.{module}.csproj"));
+        var references = project.Descendants("ProjectReference").Select(r => Path.GetFileNameWithoutExtension((string)r.Attribute("Include")!)["AgentRunAtlas.".Length..]).Order(StringComparer.Ordinal);
+        Assert.Equal(allowed, string.Join(' ', references));
+    }
+
     internal static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

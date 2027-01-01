@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using AgentRunAtlas.Api.Dashboard;
 using AgentRunAtlas.Contracts;
 using AgentRunAtlas.Domain;
+using AgentRunAtlas.Host.Insights;
 using AgentRunAtlas.Host.Monitoring;
 using AgentRunAtlas.Host.State;
 using AgentRunAtlas.Hub.Auth;
@@ -208,6 +209,13 @@ public sealed class HubRuntime : IDashboardSource, IDisposable
     public FilePageDto? Files(string project, string prefix, int offset, int limit) => null;
     public FileChangesDto? Changes(string project, int limit) => null;
     public GitDetailDto? Git(string project) => null;
+    public MetricsDto? Metrics(string project, string? session)
+    {
+        if (Find(project) is not { } found)
+            return null;
+        SessionKey? key = null;
+        return session is not null && (key = found.Find(session)) is null ? null : InsightMapper.Metrics(found.Store, key, found.Capture().Sequence);
+    }
     public SessionExport? Export(string project, string? session)
     {
         if (Find(project) is not { } found)

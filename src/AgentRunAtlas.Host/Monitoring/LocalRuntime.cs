@@ -85,6 +85,12 @@ public sealed class LocalRuntime(AtlasState state, RuntimeOptions options, strin
     public FilePageDto? Files(string project, string prefix, int offset, int limit) => Find(project)?.Files(prefix, offset, limit);
     public FileChangesDto? Changes(string project, int limit) => Find(project)?.Changes(limit);
     public GitDetailDto? Git(string project) => Find(project)?.Git();
+    public async Task<ChangeAnalysisDto?> AnalysisAsync(string project, string? against, CancellationToken cancellationToken) => Find(project) is { } found ? await found.AnalysisAsync(against, cancellationToken) : null;
+    public async Task<ConflictReportDto?> ConflictsAsync(string project, CancellationToken cancellationToken) => Find(project) is { } found ? await found.ConflictsAsync(cancellationToken) : null;
+    public MetricsDto? Metrics(string project, string? session) => Find(project)?.Metrics(session);
+    public EvidencePageDto? Evidence(string project, string? commit, string? task, long before, int limit) => Find(project)?.Evidence(commit, task, before, limit);
+    public GateDto? Gate(string project, string? commit, string? task) => Find(project)?.Gate(commit, task);
+    public CoordinationDto? Coordination(string project) => Find(project)?.Coordination();
     public SessionExport? Export(string project, string? session) => Find(project)?.Export(session);
     public bool Delete(string project, string session) => Find(project)?.Delete(session) ?? false;
     public (IngestResult Result, string? Error) Ingest(string project, ReadOnlyMemory<byte> utf8) => Find(project)?.Ingest(utf8) ?? (IngestResult.UnknownProject, null);

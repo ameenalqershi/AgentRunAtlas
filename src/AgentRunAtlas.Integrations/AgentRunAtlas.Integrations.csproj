@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AgentRunAtlas.Coordination/AgentRunAtlas.Coordination.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Verification/AgentRunAtlas.Verification.csproj" />
+  </ItemGroup>
+</Project>

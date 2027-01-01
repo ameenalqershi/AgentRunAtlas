@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <ProjectReference Include="../AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Monitoring/AgentRunAtlas.Monitoring.csproj" />
+  </ItemGroup>
+</Project>

@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../AgentRunAtlas.Host/AgentRunAtlas.Host.csproj" />
     <ProjectReference Include="../AgentRunAtlas.Hub/AgentRunAtlas.Hub.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Mcp/AgentRunAtlas.Mcp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />

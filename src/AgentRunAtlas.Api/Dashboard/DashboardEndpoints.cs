@@ -96,6 +96,13 @@ public static class DashboardEndpoints
         project.MapGet("/changes", (HttpContext c, string project, int? limit) =>
             limit is < 1 or > 500 ? InvalidRange() : Read(c, project, () => source.Changes(project, limit ?? 100)));
         project.MapGet("/git", (HttpContext c, string project) => Read(c, project, () => source.Git(project)));
+        project.MapGet("/analysis", (HttpContext c, string project, string? against) => against?.Length > 1024 ? Task.FromResult(InvalidRange()) : LoadAsync(c, project, () => source.AnalysisAsync(project, against, c.RequestAborted)));
+        project.MapGet("/conflicts", (HttpContext c, string project) => LoadAsync(c, project, () => source.ConflictsAsync(project, c.RequestAborted)));
+        project.MapGet("/metrics", (HttpContext c, string project, string? session) => Read(c, project, () => source.Metrics(project, session)));
+        project.MapGet("/evidence", (HttpContext c, string project, string? commit, string? task, long? before, int? limit) =>
+            before < 1 || limit is < 1 or > 500 ? InvalidRange() : Read(c, project, () => source.Evidence(project, commit, task, before ?? long.MaxValue, limit ?? 100)));
+        project.MapGet("/gate", (HttpContext c, string project, string? commit, string? task) => Read(c, project, () => source.Gate(project, commit, task)));
+        project.MapGet("/coordination", (HttpContext c, string project) => Read(c, project, () => source.Coordination(project)));
         project.MapGet("/panel", (HttpContext c, string project) => Read(c, project, () => source.Snapshot(project) is { } snapshot
             ? PanelFeed.Create(snapshot, source.Status().Now) : null));
         project.MapGet("/export", (HttpContext c, string project, string? session) =>
@@ -137,6 +144,8 @@ public static class DashboardEndpoints
 
         IResult Read<T>(HttpContext context, string project, Func<T?> read) where T : class =>
             Authorize(context, project, AccessRights.Read) ?? (read() is { } value ? Results.Ok(value) : NotFound());
+        async Task<IResult> LoadAsync<T>(HttpContext context, string project, Func<Task<T?>> read) where T : class =>
+            Authorize(context, project, AccessRights.Read) ?? (await read() is { } value ? Results.Ok(value) : NotFound());
         IResult? Authorize(HttpContext context, string project, AccessRights rights)
         {
             if (access.Resolve(context) is not { } session)

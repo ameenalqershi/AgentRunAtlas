@@ -16,6 +16,8 @@ public sealed record GitObservation(string? Branch, string? Head, bool IsUnborn,
 {
     public Guid ProjectId { get; init; }
     public IReadOnlyList<GitBranch> RemoteBranches { get; init; } = [];
+    /// <summary>Paths that Git itself reports as unmerged in this working tree.</summary>
+    public IReadOnlyList<string> UnmergedPaths { get; init; } = [];
     public CommitGraphSnapshot History { get; init; } = new([], false, false);
 }
 public sealed class GitDiscoveryException(string message) : Exception(message);
@@ -23,7 +25,7 @@ public sealed class GitDiscoveryException(string message) : Exception(message);
 /// <summary>Metadata-only discovery of an owner-approved, trusted local Git repository.
 /// Git configuration and the executable must be trusted. No commands probe external worktree
 /// contents; paths are keyed identifiers. The observation is not a transactional Git snapshot.</summary>
-public sealed class ReadOnlyGit
+public sealed partial class ReadOnlyGit
 {
     private const int MaxOutput = 4 * 1024 * 1024;
     private readonly string executable;
@@ -55,10 +57,7 @@ public sealed class ReadOnlyGit
     {
         if (project == Guid.Empty || ownerKey.Length != 32 || !Path.IsPathFullyQualified(authorizedRoot))
             throw new ArgumentException("Authorized absolute repository root, project and key required.");
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(authorizedRoot));
-        for (var current = new DirectoryInfo(root); current is not null; current = current.Parent)
-            if (!current.Exists || (current.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new GitDiscoveryException("Repository root is missing or linked.");
+        var root = ApprovedRoot(authorizedRoot);
         if (!slots.Wait(0))
             throw new GitDiscoveryException("Git discovery already active.");
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -95,10 +94,13 @@ public sealed class ReadOnlyGit
             if (status.Length != 0 && !status.EndsWith('\0'))
                 throw new GitDiscoveryException("Invalid status output.");
             int changed = 0;
+            var conflicts = new List<string>();
             foreach (var record in status.Split('\0', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (record.Length < 4 || record[2] != ' ' || ++changed > 100000)
                     throw new GitDiscoveryException("Invalid or excessive status metadata.");
+                if (record[..2] is "DD" or "AU" or "UD" or "UA" or "DU" or "AA" or "UU" && conflicts.Count < 1000)
+                    conflicts.Add(record[3..]);
             }
             var shallow = await Run(root, ["rev-parse", "--is-shallow-repository"], ct);
             if (shallow.Trim() is not ("true" or "false"))
@@ -112,11 +114,20 @@ public sealed class ReadOnlyGit
             // Reject detected HEAD races rather than mislabel a mixed observation.
             if (branch != await Branch(root, ct) || head != await Head(root, ct))
                 throw new GitDiscoveryException("HEAD changed during discovery; retry.");
-            return new(branch, head, head is null, changed, branches.AsReadOnly(), trees) { ProjectId = project, RemoteBranches = remoteBranches.AsReadOnly(), History = history };
+            return new(branch, head, head is null, changed, branches.AsReadOnly(), trees) { ProjectId = project, RemoteBranches = remoteBranches.AsReadOnly(), History = history, UnmergedPaths = conflicts.AsReadOnly() };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         { throw new GitDiscoveryException("Git observation deadline exceeded."); }
         finally { slots.Release(); }
+    }
+
+    private static string ApprovedRoot(string authorizedRoot)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(authorizedRoot));
+        for (var current = new DirectoryInfo(root); current is not null; current = current.Parent)
+            if (!current.Exists || (current.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new GitDiscoveryException("Repository root is missing or linked.");
+        return root;
     }
 
     private async Task<CommitGraphSnapshot> ReadHistory(string root, string[] tips, bool shallow, CancellationToken ct)
@@ -224,6 +235,13 @@ public sealed class ReadOnlyGit
     }
     private async Task<(int Code, string Text)> Execute(string root, string[] args, CancellationToken ct, string? input = null)
     {
+        var (code, bytes) = await ExecuteBytes(root, args, ct, input, MaxOutput);
+        try
+        { return (code, new UTF8Encoding(false, true).GetString(bytes)); }
+        catch (DecoderFallbackException) { throw new GitDiscoveryException("Unsupported non-UTF8 Git metadata."); }
+    }
+    private async Task<(int Code, byte[] Output)> ExecuteBytes(string root, string[] args, CancellationToken ct, string? input, int maxOutput)
+    {
         ct.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(executable)
         {
@@ -254,7 +272,7 @@ public sealed class ReadOnlyGit
         { if (!startProcess(process)) throw new GitDiscoveryException("Git unavailable."); }
         catch (System.ComponentModel.Win32Exception) { throw new GitDiscoveryException("Git unavailable."); }
         using var cancel = ct.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } });
-        var stdout = ReadBounded(process.StandardOutput.BaseStream, MaxOutput, ct);
+        var stdout = ReadBounded(process.StandardOutput.BaseStream, maxOutput, ct);
         var stderr = ReadBounded(process.StandardError.BaseStream, 64 * 1024, ct);
         // Kill immediately on either bounded pipe failure; do not wait on a blocked producer.
         void Abort(Task task)
@@ -270,9 +288,8 @@ public sealed class ReadOnlyGit
         try
         {
             await Task.WhenAll(stdout, stderr, SendInput(), process.WaitForExitAsync(ct));
-            return (process.ExitCode, new UTF8Encoding(false, true).GetString(await stdout));
+            return (process.ExitCode, await stdout);
         }
-        catch (DecoderFallbackException) { throw new GitDiscoveryException("Unsupported non-UTF8 Git metadata."); }
         finally { if (!process.HasExited) process.Kill(true); }
     }
     private static async Task<byte[]> ReadBounded(Stream stream, int limit, CancellationToken ct)

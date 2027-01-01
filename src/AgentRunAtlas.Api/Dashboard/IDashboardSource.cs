@@ -20,6 +20,12 @@ public interface IDashboardSource
     FilePageDto? Files(string project, string prefix, int offset, int limit);
     FileChangesDto? Changes(string project, int limit);
     GitDetailDto? Git(string project);
+    Task<ChangeAnalysisDto?> AnalysisAsync(string project, string? against, CancellationToken cancellationToken) => Task.FromResult<ChangeAnalysisDto?>(null);
+    Task<ConflictReportDto?> ConflictsAsync(string project, CancellationToken cancellationToken) => Task.FromResult<ConflictReportDto?>(null);
+    MetricsDto? Metrics(string project, string? session) => null;
+    EvidencePageDto? Evidence(string project, string? commit, string? task, long before, int limit) => null;
+    GateDto? Gate(string project, string? commit, string? task) => null;
+    CoordinationDto? Coordination(string project) => null;
     SessionExport? Export(string project, string? session);
     bool Delete(string project, string session);
     /// <summary>Accepts one provider-neutral event. The error is a stable code.</summary>
