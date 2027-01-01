@@ -7,3 +7,4 @@ CLI: agentrunatlas.
 Namespace and package prefix: AgentRunAtlas.
 Former working name: AgentPulse (historical only). Existing same-name GitHub projects motivated the change. Initial GitHub search for AgentRunAtlas yielded no exact-name results; not a trademark/domain clearance.
 Trello board ID and card IDs must remain stable. Historical evidence, original upstream source and upstream SHA remain unchanged. No new board or duplicate tasks.
+Implementation note, 2027-01-01: the program is `agentrunatlas`, as decided above. The repository now exists.

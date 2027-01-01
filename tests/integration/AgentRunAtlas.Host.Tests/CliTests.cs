@@ -124,6 +124,23 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public async Task State_of_another_version_stops_every_command_and_stays_unchanged()
+    {
+        var state = work.Approve(work.Project("alpha"));
+        var version = Path.Combine(state.Home, "state.json");
+        Assert.Contains("1", File.ReadAllText(version));
+        File.WriteAllText(version, """{"schema":2}""");
+        var before = Directory.EnumerateFiles(state.Home, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes);
+        foreach (var command in new[] { "projects", "doctor", "up", "stop" })
+        {
+            var (code, output, error) = await work.CliAsync(command);
+            Assert.NotEqual(ExitCode.Success, code);
+            Assert.Contains("state version 2", output + error);
+        }
+        Assert.Equal(before, Directory.EnumerateFiles(state.Home, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes));
+    }
+
+    [Fact]
     public async Task Removing_a_project_purges_only_its_private_data()
     {
         var alpha = work.Project("alpha");

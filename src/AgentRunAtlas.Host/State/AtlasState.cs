@@ -11,6 +11,7 @@ public sealed record HostDescriptor(int Schema, string InstanceId, Uri Address, 
 public sealed class AtlasState
 {
     public const string HomeVariable = "ATLAS_HOME";
+    public const int CurrentSchema = 1;
     private readonly byte[] ownerKey;
     public string Home { get; }
     public AtlasId DeviceId { get; }
@@ -48,12 +49,24 @@ public sealed class AtlasState
             PrivateFiles.CreateDirectory(home);
             PrivateFiles.CreateDirectory(Path.Combine(home, "run"));
             PrivateFiles.CreateDirectory(Path.Combine(home, "projects"));
+            CheckVersion(Path.Combine(home, "state.json"));
             var key = ReadOrCreate(Path.Combine(home, "owner.key"), 32, () => RandomNumberGenerator.GetBytes(32));
             var device = ReadOrCreate(Path.Combine(home, "device.id"), 16, () => Guid.NewGuid().ToByteArray());
             return new(home, new(new Guid(device)), key);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         { throw new AtlasException("state-unavailable", $"The state directory {home} cannot be used: {ex.Message}", ex); }
+    }
+
+    private sealed record StateVersion(int Schema);
+    /// <summary>One number covers every store in the directory. An older program must not read or write
+    /// what a newer one left.</summary>
+    private static void CheckVersion(string path)
+    {
+        if (PrivateFiles.ReadJson<StateVersion>(path) is not { } found)
+            PrivateFiles.WriteJson(path, new StateVersion(CurrentSchema));
+        else if (found.Schema != CurrentSchema)
+            throw new AtlasException("state-version", $"{Path.GetDirectoryName(path)} has state version {found.Schema}, and this program uses version {CurrentSchema}. Nothing was changed. Use the matching program, or restore a backup.");
     }
 
     private static byte[] ReadOrCreate(string path, int length, Func<byte[]> create)

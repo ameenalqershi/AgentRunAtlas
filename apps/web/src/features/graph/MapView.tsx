@@ -60,6 +60,7 @@ function MapContent({ project, map, selected }: { project: string; map: Componen
         </div>
       </div>
       {plan.state === 'invalid' && <p className="notice critical" role="status"><span aria-hidden="true">✕</span> PLAN.md has an error{plan.errorLine ? ` on line ${plan.errorLine}` : ''}: {plan.error}. {plan.stale && 'The last valid plan is shown.'}</p>}
+      {plan.stale && plan.state !== 'invalid' && plan.state !== 'missing' && <p className="notice warning" role="status"><span aria-hidden="true">▲</span> Files changed after PLAN.md was last updated. The plan may be out of date.</p>}
       {plan.state === 'missing' && <p className="notice">There is no PLAN.md. These areas are inferred from directories. Run <code>agentrunatlas init</code> to preview a starter plan.</p>}
       {map.truncated && <p className="notice warning"><span aria-hidden="true">▲</span> The project is larger than the map limit. Counts are partial.</p>}
       <div className={`split wide ${component ? 'selected' : ''}`}>

@@ -1,5 +1,5 @@
 # Roadmap — proposed release gates
-All milestones are planned, not released.
+No milestone is released. The features of v0.1 to v0.6 are implemented, and their gates wait for independent review. [Current state](docs/engineering/implementation-checkpoint.md)
 | Version | Scope | Gate |
 |---|---|---|
 | v0.1.0 | Local preview | REL-01 |
@@ -26,4 +26,4 @@ See [product vision](docs/product-vision.md) and [quality gates](docs/engineerin
 | v1.0.0 | 2 | [REL-10](https://github.com/ameenalqershi/AgentRunAtlas/issues/56) |
 | Post-v1 research | 1 | [FUT-01](https://github.com/ameenalqershi/AgentRunAtlas/issues/59) |
 
-Desktop timing in v0.5 is a proposed alignment with product vision. See the master plan for unresolved gate refinements. Integration writes remain out of v0.5 scope.
+The desktop window is part of v0.5. Atlas has no native mobile application; see [ADR-003](docs/adr/003-desktop-mobile-alerts.md). Writes through an integration exist only as approved single actions of v0.6.

@@ -1,6 +1,28 @@
 # Implementation checkpoint
 
-## Current MON-01 checkpoint
+## Current state, 2027-01-01
+
+Branch `claude/project-thread-xnntx6`, pull request [#78](https://github.com/ameenalqershi/AgentRunAtlas/pull/78). It contains the commits of the stacked pull requests #1 and #65 to #77 and continues them. The results for its exact revision are in the checks of that pull request.
+
+| Milestone | Implemented | Open before its gate can close |
+|---|---|---|
+| v0.1 | Sources, stores, host, API, command line, sessions view | Independent review; use with real logs on each platform |
+| v0.2 | Plans, map, files, Git, hooks, pi, panel, retention | RES-01 and RES-02 need the reference repository, which was outside the authorized scope. pi and Herdr were tested with stand-ins |
+| v0.3 | Nodes, hub, fleet health | Separate machines and long outages |
+| v0.4 | Conflicts, C# changes, timing, evidence, GitHub evidence | Semantic analysis covers C# only and works by name |
+| v0.5 | MCP, GitHub, desktop window, installable web application | A window on Windows and macOS, real phones, other MCP clients. No native mobile application, see [ADR-003](../adr/003-desktop-mobile-alerts.md) |
+| v0.6 | Tasks, leases, handoffs, approvals, two actions | Use by several real agents |
+| v1.0 | Packages, checksums, component lists, operations guide | Signing, upgrade between two releases, external security review, every gate above |
+
+The author of this work also tested it. That is not independent review, so no task is marked as accepted and no release exists.
+
+**Next safe action:** an independent reviewer reads the threat model and the pull request, and tries the candidate packages on their own computer. After the merge, the owner decides about the older pull requests, which the merge makes redundant.
+
+---
+
+The sections below are the history of earlier increments and describe the state at their time.
+
+## MON-01 checkpoint
 
 PR [#76](https://github.com/ameenalqershi/AgentRunAtlas/pull/76) continues the existing
 session-monitor branch from `350c2d5`. It builds on Codex PR #75 and the previously
@@ -78,7 +100,7 @@ cursors, gap receipts and a commit port. Local locked build/tests pass: 69 total
 cases, including a sparse 1 GiB source and managed-memory bound. See
 [reader contract and integration limits](incremental-jsonl-reader.md).
 
-## Next safe action
+## Next action at that time
 
 The initial reader CI exposed excessive temporary buffer allocations on Ubuntu.
 The recovery patch pools and clears buffers, preserves the 64 MiB test bound and

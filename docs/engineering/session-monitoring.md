@@ -1,5 +1,29 @@
 # MON-01 — committed session monitoring
 
+> The first part describes the running host. The increments below it keep the original record of the reducer, the store and the scheduler.
+
+## In the host
+
+`ProjectRuntime` owns the sources of one project. Each loop works alone, so a damaged log does not stop file, plan or Git observation.
+
+| Work | Interval | Limit |
+|---|---|---|
+| Read approved logs | 1 s | Bounded batches for each source and turn |
+| Find new logs | 5 s | |
+| Reconcile files | 1 s with native notices, 5 s without; full check every 30 s | The explorer says when it is incomplete |
+| Read Git | 15 s | Limited history |
+| Apply retention | 1 h | 30 days by default |
+
+- Turn boundaries come only from a log. Hooks add session end and attention, and share the identity of a tool call with the log.
+- A session without a report for 15 minutes becomes *stale*, and its unresolved work *unknown*. It never becomes completed.
+- A finished history is marked as historical at first read, so an old session does not look active.
+- A session keeps 512 work items. Older finished work is compacted and counted. Open work is never removed.
+- A write to a file that belongs to the project is stored under a keyed identity. Its name is resolved from the project's own file list, so a path outside the project is counted and not named.
+- One sequence for each project orders all committed activity. A reader that asks for a removed position is told to read the snapshot again.
+- Two sessions that touched one component within four hours are a handoff *candidate*. Writes to one file within 30 minutes are a conflict *candidate*.
+
+Measured times and sizes are in the [benchmarks](../benchmarks/README.md).
+
 [Issue #9](https://github.com/ameenalqershi/AgentRunAtlas/issues/9) · [Trello](https://trello.com/c/jAw0fCe1).
 
 This branch builds on Codex/reader revision `29fadc51c35823d5cb436403178ac2b56a5bdf0e`

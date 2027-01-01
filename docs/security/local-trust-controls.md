@@ -1,5 +1,7 @@
 # SEC-01 — local trust controls, first implementation slice
 
+> History of the first security increments. The current controls and their tests are in the [threat model](threat-model.md). Statements below about pending composition and platforms describe the state at that time.
+
 Base: DOM-01 062097e6086c2daf953855ada4536b30d7cf332e. Independent branch; no MON-02 changes.
 
 | Control | Implementation and owner | Current evidence / remaining risk |
