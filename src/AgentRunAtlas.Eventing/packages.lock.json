@@ -60,9 +60,25 @@
       "agentrunatlas.domain": {
         "type": "Project"
       },
+      "agentrunatlas.providers.claude": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Domain": "[1.0.0, )",
+          "AgentRunAtlas.Security": "[1.0.0, )",
+          "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
       "agentrunatlas.runtime": {
         "type": "Project",
         "dependencies": {
+          "AgentRunAtlas.Domain": "[1.0.0, )"
+        }
+      },
+      "agentrunatlas.security": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Application": "[1.0.0, )",
+          "AgentRunAtlas.Contracts": "[1.0.0, )",
           "AgentRunAtlas.Domain": "[1.0.0, )"
         }
       },

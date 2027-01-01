@@ -1,12 +1,33 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/AgentRunAtlas.Api/AgentRunAtlas.Api.csproj" />
     <Project Path="src/AgentRunAtlas.Application/AgentRunAtlas.Application.csproj" />
     <Project Path="src/AgentRunAtlas.Contracts/AgentRunAtlas.Contracts.csproj" />
     <Project Path="src/AgentRunAtlas.Domain/AgentRunAtlas.Domain.csproj" />
+    <Project Path="src/AgentRunAtlas.Eventing/AgentRunAtlas.Eventing.csproj" />
+    <Project Path="src/AgentRunAtlas.FileSystem/AgentRunAtlas.FileSystem.csproj" />
+    <Project Path="src/AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
+    <Project Path="src/AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
+    <Project Path="src/AgentRunAtlas.Monitoring/AgentRunAtlas.Monitoring.csproj" />
+    <Project Path="src/AgentRunAtlas.Planning/AgentRunAtlas.Planning.csproj" />
+    <Project Path="src/AgentRunAtlas.Providers.Claude/AgentRunAtlas.Providers.Claude.csproj" />
+    <Project Path="src/AgentRunAtlas.Providers.Codex/AgentRunAtlas.Providers.Codex.csproj" />
     <Project Path="src/AgentRunAtlas.Runtime/AgentRunAtlas.Runtime.csproj" />
+    <Project Path="src/AgentRunAtlas.Security/AgentRunAtlas.Security.csproj" />
+    <Project Path="src/AgentRunAtlas.Storage/AgentRunAtlas.Storage.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AgentRunAtlas.UnitTests/AgentRunAtlas.UnitTests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Api.Tests/AgentRunAtlas.Api.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Claude.Tests/AgentRunAtlas.Claude.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Codex.Tests/AgentRunAtlas.Codex.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Eventing.Tests/AgentRunAtlas.Eventing.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.FileSystem.Tests/AgentRunAtlas.FileSystem.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Git.Tests/AgentRunAtlas.Git.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Monitoring.Tests/AgentRunAtlas.Monitoring.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Planning.Tests/AgentRunAtlas.Planning.Tests.csproj" />
+    <Project Path="tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj" />
+    <Project Path="tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj" />
   </Folder>
   <Folder Name="/tooling/">
     <Project Path="tooling/AgentRunAtlas.FoundationValidator/AgentRunAtlas.FoundationValidator.csproj" />

@@ -38,6 +38,7 @@ internal static class ReaderCrashHarness
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "projection-crash") return ProjectionCrash.Run(args);
         if (args.Length != 5 || args[0] != "reader-crash" || args[3] is not ("before" or "after")) return 2;
         var store = new SqliteEventStore(args[1]);
         var checkpoint = store.GetCheckpoint(RecoveryFixture.Scope);
