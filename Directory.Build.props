@@ -7,6 +7,8 @@
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- eng/package.sh keeps the lock data of a platform-specific restore out of the repository. -->
+    <NuGetLockFilePath Condition="'$(PackageLockDirectory)' != ''">$(PackageLockDirectory)/$(MSBuildProjectName).lock.json</NuGetLockFilePath>
     <Version>0.6.0-preview.1</Version>
     <Product>AgentRunAtlas</Product>
     <Authors>Ameen Alqershi</Authors>

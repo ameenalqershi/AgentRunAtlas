@@ -261,8 +261,10 @@ public sealed class RequalificationTests : IDisposable
         using var journal = new FileActivityJournal(Db, project, new byte[32], 16);
         using var monitor = new ProjectFileMonitor(path);
         Assert.Equal(1, monitor.RefreshDurable(journal, generation).Revision);
+        var bulk = Directory.CreateDirectory(Path.Combine(path, "bulk")).FullName;
+        File.WriteAllText(Path.Combine(path, "kept"), "fixture");
         for (int i = 0; i < 600; i++)
-            File.WriteAllText(Path.Combine(path, "f" + i), "fixture");
+            File.WriteAllText(Path.Combine(bulk, "f" + i), "fixture");
         var full = Assert.Throws<SqliteException>(() => monitor.RefreshDurable(journal, generation));
         Assert.Equal(13, full.SqliteErrorCode);
         Assert.Single(journal.ReadRevisions(generation));
@@ -273,8 +275,10 @@ public sealed class RequalificationTests : IDisposable
         {
             await Task.Delay(200, cancel.Token);
             Assert.Single(journal.ReadRevisions(generation));
-            for (int i = 1; i < 600; i++)
-                File.Delete(Path.Combine(path, "f" + i));
+            // One rename removes all of them, so no scan can see and store a part.
+            var outside = Path.Combine(Path.GetDirectoryName(path)!, "removed-" + Guid.NewGuid().ToString("N"));
+            Directory.Move(bulk, outside);
+            Directory.Delete(outside, recursive: true);
             while (journal.ReadRevisions(generation).Count < 2)
                 await Task.Delay(20, cancel.Token);
             var changes = journal.ReadRevisions(generation).SelectMany(r => journal.Read(r.BatchId)).ToArray();
