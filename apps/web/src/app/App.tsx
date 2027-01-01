@@ -139,5 +139,7 @@ function ThemeButton() {
     localStorage.setItem('atlas.theme', theme);
   }, [theme]);
   const next = theme === 'system' ? 'dark' : theme === 'dark' ? 'light' : 'system';
-  return <button type="button" className="text hide-small" onClick={() => setTheme(next)} aria-label={`Theme: ${theme}. Change to ${next}.`}>{theme === 'system' ? 'Auto theme' : theme === 'dark' ? 'Dark theme' : 'Light theme'}</button>;
+  const names = { system: 'Auto theme', dark: 'Dark theme', light: 'Light theme' };
+  const name = names[theme as keyof typeof names] ?? names.system;
+  return <button type="button" className="text hide-small" onClick={() => setTheme(next)} aria-label={`${name}. Change to ${names[next].toLowerCase()}.`}>{name}</button>;
 }

@@ -19,7 +19,11 @@ Nothing is announced before it is stored. Every list, queue and file read has a 
 | Fleet | `Node`, `Hub` | Signed outgoing synchronization, and the hub that receives it |
 | Hosts | `Api`, `Host`, `Cli`, `apps/desktop`, `apps/web` | Composition and the interfaces |
 
-Dependencies point inwards. `tests/AgentRunAtlas.UnitTests/ArchitectureTests.cs` checks that Domain and Contracts depend on nothing, and that each feature module references only its listed modules. Feature modules do not know the host. The web application and MCP use only the public API.
+Dependencies point inwards. `tests/AgentRunAtlas.UnitTests/ArchitectureTests.cs` checks that Domain and Contracts depend on nothing, and that each feature module references only its listed modules. Feature modules do not know the host.
+
+`Storage`, `Eventing`, the feed types directly in `Api` and the `LocalIngressHost` in `Security` are the first event pipeline (EVT-01, API-01, SEC-01). They are complete and tested, but no program starts them: the host uses the stores in `Monitoring` and the endpoints in `Api/Dashboard`. They stay until the acceptance of those tasks is decided.
+
+The web application and MCP use only the public API.
 
 ## Rules
 

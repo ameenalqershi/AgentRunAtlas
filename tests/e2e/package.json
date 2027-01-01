@@ -10,6 +10,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
-    "@types/node": "^22.20.8"
+    "@types/node": "^22.20.8",
+    "axe-core": "^4.14.1"
   }
 }
