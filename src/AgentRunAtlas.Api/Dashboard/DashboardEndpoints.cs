@@ -195,7 +195,7 @@ internal static class WebAssets
         [".json"] = "application/json"
     };
 
-    internal static void Map(WebApplication app) => app.MapFallback((HttpContext context) =>
+    internal static void Map(WebApplication app) => app.MapFallback("{*path}", (HttpContext context) =>
     {
         if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) ||
             context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/control"))
@@ -203,8 +203,9 @@ internal static class WebAssets
         var path = context.Request.Path.Value!.TrimStart('/');
         if (!Files.TryGetValue(path, out var content))
         {
-            // Client routes have no extension; a missing file must not return the page.
-            if (Path.HasExtension(path))
+            // A project route can end with a directory name such as `src/app.web`. Any other path with
+            // an extension is a missing file, which must not return the page.
+            if (!path.StartsWith("projects/", StringComparison.Ordinal) && Path.HasExtension(path))
                 return DashboardEndpoints.Problem(404, "not-found", "Not found.");
             path = "index.html";
             if (!Files.TryGetValue(path, out content))

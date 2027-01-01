@@ -16,3 +16,5 @@ coverage/
 *.log
 .vs/
 .DS_Store
+test-results/
+playwright-report/

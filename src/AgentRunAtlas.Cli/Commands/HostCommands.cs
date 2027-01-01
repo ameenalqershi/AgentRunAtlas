@@ -35,7 +35,7 @@ public sealed partial class AtlasCli
     private async Task<int> WatchAsync(Arguments arguments, CancellationToken cancellationToken)
     {
         var path = arguments.Next() ?? ".";
-        var (logs, name, port, noOpen, yes) = (ParseLogs(arguments.Option("logs")), arguments.Option("name"), arguments.Number("port", 1, 65535), arguments.Flag("no-open"), arguments.Flag("yes"));
+        var (logs, name, port, noOpen, yes) = (ParseLogs(arguments.Option("logs")), arguments.Option("name"), arguments.Number("port", 0, 65535), arguments.Flag("no-open"), arguments.Flag("yes"));
         arguments.Finish();
         var state = State();
         var project = await RegisterAsync(state, path, logs, name, yes);
@@ -51,7 +51,7 @@ public sealed partial class AtlasCli
 
     private async Task<int> UpAsync(Arguments arguments, CancellationToken cancellationToken)
     {
-        var (port, noOpen, detach) = (arguments.Number("port", 1, 65535), arguments.Flag("no-open"), arguments.Flag("detach"));
+        var (port, noOpen, detach) = (arguments.Number("port", 0, 65535), arguments.Flag("no-open"), arguments.Flag("detach"));
         arguments.Finish();
         var state = State();
         if (state.Registry.Read().Count == 0)
