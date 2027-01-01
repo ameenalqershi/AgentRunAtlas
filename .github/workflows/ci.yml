@@ -48,6 +48,10 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           global-json-file: global.json
+      - name: Build the web application that the host embeds
+        working-directory: apps/web
+        run: npm ci && npm run build
+        shell: bash
       - run: dotnet restore AgentRunAtlas.slnx --locked-mode
       - run: dotnet build AgentRunAtlas.slnx -c Release --no-restore
       - name: Run all suites applicable to this platform
@@ -58,5 +62,77 @@ jobs:
         with:
           name: test-results-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: tests/**/TestResults/*.trx
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: Web application and browser journeys
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Build and test the web application
+        working-directory: apps/web
+        run: npm ci && npm test && npm run build
+      - name: Test the pi extension
+        working-directory: integrations/pi
+        run: npm test
+      - run: dotnet build src/AgentRunAtlas.Cli -c Release
+      - name: Run the browser journeys against the real program
+        working-directory: tests/e2e
+        run: npm ci && npx playwright install --with-deps chromium && npm test
+      - name: Preserve failed journeys
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: browser-journeys-${{ github.event.pull_request.head.sha || github.sha }}
+          path: tests/e2e/test-results
+          retention-days: 14
+
+  package:
+    name: Package (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: cd apps/web && npm ci && npm run build
+      - run: eng/package.sh ${{ matrix.rid }} artifacts
+      - name: Check the unpacked program on this platform
+        run: |
+          mkdir unpacked
+          if [[ "$RUNNER_OS" == Windows ]]; then 7z x -bso0 -ounpacked artifacts/atlas-[0-9]*.zip; else tar -C unpacked -xzf artifacts/atlas-[0-9]*.tar.gz; fi
+          eng/smoke.sh "$(ls unpacked/atlas-*/atlas unpacked/atlas-*/atlas.exe 2>/dev/null | head -1)"
+      - name: List the components
+        run: |
+          (cd apps/web && npm sbom --omit dev --sbom-format cyclonedx) > artifacts/web-${{ matrix.rid }}.cdx.json
+          dotnet tool install CycloneDX --version 6.3.2 --tool-path .tools
+          .tools/dotnet-CycloneDX src/AgentRunAtlas.Cli/AgentRunAtlas.Cli.csproj -rs -o artifacts -fn atlas-${{ matrix.rid }}.cdx.json -F Json
+          .tools/dotnet-CycloneDX apps/desktop/AgentRunAtlas.Desktop.csproj -rs -o artifacts -fn atlas-desktop-${{ matrix.rid }}.cdx.json -F Json
+      - name: Record checksums
+        run: cd artifacts && (command -v sha256sum >/dev/null && sha256sum * || shasum -a 256 *) > ../SHA256SUMS-${{ matrix.rid }}.txt && mv ../SHA256SUMS-*.txt .
+      # A candidate for review. Nothing here publishes a release.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ matrix.rid }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts
           if-no-files-found: error
           retention-days: 14
