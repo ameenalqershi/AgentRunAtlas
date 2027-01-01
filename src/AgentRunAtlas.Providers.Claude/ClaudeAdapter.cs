@@ -23,7 +23,7 @@ public sealed record ClaudeRowResult(RowStatus Status, IReadOnlyList<ClaudeEffec
 /// Record-level multi-effect integration with the durable reader is a separate contract.</summary>
 public sealed partial class ClaudeAdapter : IDisposable
 {
-    public const int MaxRowBytes = 1024 * 1024, MaxBlocks = 128, MaxPending = 256, MaxSeen = 32768;
+    public const int MaxRowBytes = 1024 * 1024, MaxBlocks = 128, MaxPending = 256, MaxSeen = 4096;
     private readonly SessionKey session;
     private readonly AtlasId source;
     private readonly Guid providerSession;
@@ -32,7 +32,8 @@ public sealed partial class ClaudeAdapter : IDisposable
     private readonly ProjectPathIdentity paths;
     private readonly object gate = new();
     private readonly Dictionary<AtlasId, Pending> pending = [];
-    private readonly HashSet<AtlasId> seen = [], knownCalls = [], detached = [];
+    private readonly RecentIds seen = new(MaxSeen), knownCalls = new(MaxSeen);
+    private readonly HashSet<AtlasId> detached = [];
     private bool disposed, turnActive;
     private sealed record Pending(bool Subagent, TaskTool Task, AtlasId? ProposedTask, bool PartialTodo);
     private enum TaskTool { None, Create, Update, Get, List, Todo }
@@ -84,9 +85,6 @@ public sealed partial class ClaudeAdapter : IDisposable
                 var rowId = Id("row", rawId.ToString("D"));
                 if (seen.Contains(rowId))
                     return Result(RowStatus.Duplicate);
-                // Never silently evict dedupe evidence: caller must checkpoint/rotate explicitly.
-                if (seen.Count >= MaxSeen)
-                    return Result(RowStatus.Capacity, "seen-limit");
                 DateTimeOffset? at = null;
                 var timestamp = Text(row, "timestamp");
                 if (timestamp is not null && DateTimeOffset.TryParseExact(timestamp,
@@ -154,8 +152,6 @@ public sealed partial class ClaudeAdapter : IDisposable
                             var call = Id("call", rawCall!);
                             if (knownCalls.Contains(call) || !newCalls.Add(call))
                                 continue;
-                            if (knownCalls.Count + newCalls.Count > MaxSeen)
-                                return Result(RowStatus.Capacity, "call-limit");
                             if (next.Count >= MaxPending)
                                 return Result(RowStatus.Capacity, "pending-limit");
                             bool sub = tool is "Agent" or "Task";
@@ -259,9 +255,10 @@ public sealed partial class ClaudeAdapter : IDisposable
                 foreach (var item in next)
                     pending.Add(item.Key, item.Value);
                 seen.Add(rowId);
-                knownCalls.UnionWith(newCalls);
                 detached.Clear();
                 detached.UnionWith(nextDetached);
+                foreach (var call in newCalls)
+                    knownCalls.Add(call, id => pending.ContainsKey(id) || detached.Contains(id));
                 turnActive = active;
                 return new(RowStatus.Accepted, effects.AsReadOnly(), inScope ? null : "cwd-scope");
             }

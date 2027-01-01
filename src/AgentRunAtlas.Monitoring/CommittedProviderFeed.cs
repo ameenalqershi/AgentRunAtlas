@@ -71,7 +71,7 @@ public abstract class CommittedProviderFeed
         public override MonitorPage? Read(long after)
         {
             // A receipt may contain several effects. Consume whole receipts only, up to one page.
-            var page = journal.ReadCommitted(after, limit: 64);
+            var page = journal.ReadCommitted(after, limit: 512);
             if (page.NextOffset == after)
                 return null;
             var events = new List<MonitorEvent>();

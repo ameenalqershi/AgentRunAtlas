@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />
+    <InternalsVisibleTo Include="AgentRunAtlas.Benchmarks" />
   </ItemGroup>
 </Project>

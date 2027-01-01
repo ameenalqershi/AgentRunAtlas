@@ -104,7 +104,7 @@ public sealed class ClaudeJournal : IDisposable
     /// </summary>
     public ClaudeReceiptPage ReadCommitted(long offset, int limit = 32, long? through = null)
     {
-        if (offset < 0 || limit is < 1 or > 64 || through < offset)
+        if (offset < 0 || limit is < 1 or > 512 || through < offset)
             throw new ArgumentOutOfRangeException();
         lock (gate)
         {

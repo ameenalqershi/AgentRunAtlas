@@ -31,6 +31,7 @@
     <Project Path="tests/integration/AgentRunAtlas.Monitoring.Tests/AgentRunAtlas.Monitoring.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Planning.Tests/AgentRunAtlas.Planning.Tests.csproj" />
     <Project Path="tests/integration/AgentRunAtlas.Storage.Tests/AgentRunAtlas.Storage.Tests.csproj" />
+    <Project Path="tests/performance/AgentRunAtlas.Benchmarks/AgentRunAtlas.Benchmarks.csproj" />
     <Project Path="tests/security/AgentRunAtlas.Security.Tests/AgentRunAtlas.Security.Tests.csproj" />
   </Folder>
   <Folder Name="/tooling/">

@@ -14,7 +14,8 @@ public sealed partial class ClaudeAdapter
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             return JsonSerializer.SerializeToUtf8Bytes(new SavedState(1,
-                seen.Select(x => x.Value).Order().ToArray(), knownCalls.Select(x => x.Value).Order().ToArray(),
+                // Arrival order, so that the restored window forgets the same identities.
+                seen.Select(x => x.Value).ToArray(), knownCalls.Select(x => x.Value).ToArray(),
                 detached.Select(x => x.Value).Order().ToArray(),
                 pending.OrderBy(x => x.Key.Value).Select(x => new SavedCall(x.Key.Value, x.Value.Subagent,
                     x.Value.Task, x.Value.ProposedTask?.Value, x.Value.PartialTodo)).ToArray(), turnActive));
@@ -63,9 +64,11 @@ public sealed partial class ClaudeAdapter
                 waiting.Values.Any(x => !Enum.IsDefined(x.Task)))
                 throw new InvalidDataException("Inconsistent adapter state.");
             seen.Clear();
-            seen.UnionWith(rows);
+            foreach (var id in state.Seen)
+                seen.Add(new(id));
             knownCalls.Clear();
-            knownCalls.UnionWith(calls);
+            foreach (var id in state.Calls)
+                knownCalls.Add(new(id));
             detached.Clear();
             detached.UnionWith(children);
             pending.Clear();

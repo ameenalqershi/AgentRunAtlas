@@ -87,17 +87,23 @@ public sealed class BoundaryTests : IDisposable
     }
 
     [Fact]
-    public void CallBudgetDoesNotAdvanceRejectedRecord()
+    public void CallWindowForgetsOnlyOldSettledCalls()
     {
         using var a = Adapter();
-        for (int i = 0; i < ClaudeAdapter.MaxSeen / 128; i++)
+        a.Read(Row("assistant", new[] { Call("child", "Agent") }));
+        for (int i = 0; i < ClaudeAdapter.MaxSeen / 128 + 1; i++)
         {
             var calls = Enumerable.Range(i * 128, 128).Select(j => Call(j.ToString())).ToArray();
             Assert.Equal(128, a.Read(Row("assistant", calls)).Effects.Count);
-            Assert.Equal(129, a.Read(Row("assistant", stop: "end_turn")).Effects.Count);
+            a.Read(Row("user", Enumerable.Range(i * 128, 128).Select(j => Finish(j.ToString())).ToArray()));
         }
-        Assert.Equal("call-limit", a.Read(Row("assistant", new[] { Call("extra") })).Diagnostic);
-        Assert.Empty(a.Read(Row("assistant", new[] { Call("0") })).Effects);
+        // The open call is older than the whole window and still completes once.
+        Assert.Empty(a.Read(Row("assistant", new[] { Call("child", "Agent"), Call((ClaudeAdapter.MaxSeen + 1).ToString()) })).Effects);
+        Assert.NotEmpty(a.Read(Row("user", new[] { Finish("child") })).Effects);
+        Assert.Empty(a.Read(Row("user", new[] { Finish("child") })).Effects);
+        using var restored = Adapter();
+        restored.RestoreState(a.CaptureState());
+        Assert.Equal(a.CaptureState(), restored.CaptureState());
     }
 
     [Fact]

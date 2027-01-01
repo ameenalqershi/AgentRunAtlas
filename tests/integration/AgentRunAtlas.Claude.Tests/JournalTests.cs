@@ -463,7 +463,7 @@ public sealed class JournalTests : IDisposable
         Assert.Empty(reader.ReadCommitted(end, 1, end).Records);
         Assert.Equal(ClaudeEffectKind.SourceGap, Assert.Single(Assert.Single(reader.ReadCommitted(end).Records).Result.Effects).Kind);
         Assert.Throws<InvalidDataException>(() => reader.ReadCommitted(start + 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadCommitted(0, 65));
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadCommitted(0, 513));
         Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadCommitted(end + 9));
     }
     [Fact]

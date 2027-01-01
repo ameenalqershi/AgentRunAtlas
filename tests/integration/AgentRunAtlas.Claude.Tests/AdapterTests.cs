@@ -192,15 +192,18 @@ public sealed class AdapterTests : IDisposable
         Assert.Equal(ClaudeEffectKind.SubagentUnknown, a.Read(Row("user", new[] { Result("unknown") })).Effects[1].Kind);
     }
     [Fact]
-    public void RowIdentityBudgetIsExplicitAndNeverSilentlyEvicts()
+    public void RowWindowIsBoundedAndASessionNeverStops()
     {
         using var a = Adapter();
         var first = Row("user", "one");
-        Assert.Equal(RowStatus.Accepted, a.Read(first).Status);
-        for (int i = 1; i < ClaudeAdapter.MaxSeen; i++)
-            Assert.Equal(RowStatus.Accepted, a.Read(Row("user", "fixture")).Status);
-        Assert.Equal(RowStatus.Capacity, a.Read(Row("user", "next")).Status);
+        var original = a.Read(first);
         Assert.Equal(RowStatus.Duplicate, a.Read(first).Status);
+        byte[] last = [];
+        for (int i = 0; i < ClaudeAdapter.MaxSeen * 2; i++)
+            Assert.Equal(RowStatus.Accepted, a.Read(last = Row("user", "fixture")).Status);
+        Assert.Equal(RowStatus.Duplicate, a.Read(last).Status);
+        // Outside the window a repeat keeps the same identity, so the store still discards it.
+        Assert.Equal(original.Effects.Select(e => e.Id), a.Read(first).Effects.Select(e => e.Id));
     }
     [Fact]
     public void WrappedFailureCannotBecomeSuccessfulToolOrTask()
