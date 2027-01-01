@@ -7,13 +7,17 @@ import { SessionsView } from '../features/dashboard/SessionsView';
 import { FilesView } from '../features/files/FilesView';
 import { FleetView } from '../features/fleet/FleetView';
 import { MapView } from '../features/graph/MapView';
+import { InsightsView } from '../features/insights/InsightsView';
 import { ProjectsView } from '../features/projects/ProjectsView';
 import { RepositoryView } from '../features/repository/RepositoryView';
+import { TasksView } from '../features/tasks/TasksView';
 import { Alerts } from './Alerts';
 import { Empty, Link, Loaded } from '../ui/components';
 import { navigate, projectPath, TABS, useRoute, type Tab } from './router';
 
-const TAB_NAMES: Record<Tab, string> = { sessions: 'Sessions', map: 'Map', files: 'Files', repository: 'Repository' };
+const TAB_NAMES: Record<Tab, string> = { sessions: 'Sessions', tasks: 'Tasks', map: 'Map', files: 'Files', insights: 'Insights', repository: 'Repository' };
+// File names, plans, Git data and evidence stay on the project's own computer.
+const HUB_TABS: readonly Tab[] = ['sessions', 'insights'];
 
 // One redemption for each code, also when React mounts the component twice in development.
 let redemption: Promise<void> | undefined;
@@ -95,24 +99,26 @@ function Layout() {
       {(route.page === 'project' || hub) && (
         <nav className="tabs" aria-label="Views">
           {route.page === 'project'
-            ? TABS.filter((tab) => !hub || tab === 'sessions').map((tab) => <Link key={tab} to={projectPath(route.project, tab)} aria-current={tab === route.tab ? 'page' : undefined}>{TAB_NAMES[tab]}</Link>)
+            ? TABS.filter((tab) => !hub || HUB_TABS.includes(tab)).map((tab) => <Link key={tab} to={projectPath(route.project, tab)} aria-current={tab === route.tab ? 'page' : undefined}>{TAB_NAMES[tab]}</Link>)
             : <><Link to="/" aria-current={route.page === 'projects' ? 'page' : undefined}>Projects</Link><Link to="/fleet" aria-current={route.page === 'fleet' ? 'page' : undefined}>Fleet</Link></>}
         </nav>
       )}
       <main id="content" tabIndex={-1}>
         {connection === 'offline' && <div className="notice warning" role="status"><span aria-hidden="true">▲</span> The live connection is down. The last data stays visible while Atlas reconnects.</div>}
         {route.page === 'missing' ? <Empty title="Page not found"><Link to="/">All projects</Link></Empty>
-          : route.page === 'project' && hub && route.tab !== 'sessions' ? <Empty title="Not available on a hub">The map, files and repository stay on the project's own computer. <Link to={projectPath(route.project, 'sessions')}>Open its sessions</Link></Empty>
-          : route.page === 'project' ? <ProjectPage key={route.project} project={route.project} tab={route.tab} item={route.item} />
+          : route.page === 'project' && hub && !HUB_TABS.includes(route.tab) ? <Empty title="Not available on a hub">The map, files, tasks and repository stay on the project's own computer. <Link to={projectPath(route.project, 'sessions')}>Open its sessions</Link></Empty>
+          : route.page === 'project' ? <ProjectPage key={route.project} project={route.project} tab={route.tab} item={route.item} hub={hub} />
           : <Loaded resource={status} what="projects">{(data) => route.page === 'fleet' ? <FleetView status={data} /> : <ProjectsView status={data} />}</Loaded>}
       </main>
     </>
   );
 }
 
-function ProjectPage({ project, tab, item }: { project: string; tab: Tab; item: string | undefined }) {
+function ProjectPage({ project, tab, item, hub }: { project: string; tab: Tab; item: string | undefined; hub: boolean }) {
   switch (tab) {
     case 'sessions': return <SessionsView project={project} selected={item} />;
+    case 'tasks': return <TasksView project={project} />;
+    case 'insights': return <InsightsView project={project} hub={hub} />;
     case 'map': return <MapView project={project} selected={item} />;
     case 'files': return <FilesView project={project} prefix={item ?? ''} />;
     case 'repository': return <RepositoryView project={project} />;

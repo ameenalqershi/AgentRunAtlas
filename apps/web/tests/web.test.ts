@@ -5,6 +5,7 @@ import { AlertRules } from '../src/app/alertRules';
 import { parseRoute, projectPath } from '../src/app/router';
 import { constellation } from '../src/features/files/constellation';
 import { edgesOf, heat, hiddenBy, layout } from '../src/features/graph/layout';
+import { say } from '../src/features/insights/text';
 import { ago, bytes, duration, words } from '../src/ui/format';
 
 const component = (id: string, needs: string[] = [], links: string[] = []): Component => ({
@@ -124,5 +125,12 @@ describe('client', () => {
     expect(new Client(store).signedIn).toBe(false);
     store.setItem('atlas.session', '{');
     expect(new Client(store).signedIn).toBe(false);
+  });
+});
+
+describe('host codes', () => {
+  it('explains known codes and keeps an unknown one readable', () => {
+    expect(say('reviewNotIndependent')).toBe('Reviewer is not known to be independent');
+    expect(say('somethingNewer')).toBe('Something newer');
   });
 });

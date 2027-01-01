@@ -53,3 +53,44 @@ export interface FileChanges { items: FileChange[]; truncated: boolean; coverage
 export interface GitBranch { name: string; commit: string; remote: boolean; mergedIntoHead: string }
 export interface GitWorktree { id: string; current: boolean; branch?: string; commit?: string; detached: boolean; locked: boolean; prunable: boolean }
 export interface GitDetail { summary: GitSummary; branches: GitBranch[]; worktrees: GitWorktree[]; historyIncomplete: boolean }
+
+// Mirrors src/AgentRunAtlas.Contracts/Insights.cs.
+export interface SourceSpan { commit: string; path: string; blob: string; startLine: number; endLine: number }
+export interface SymbolChange { kind: string; symbol: string; symbolKind: string; partial: boolean; before?: SourceSpan; after?: SourceSpan }
+export interface FileAnalysis { kind: string; path: string; oldPath?: string; componentId?: string; analysis: string; symbols: SymbolChange[] }
+export interface Impact { path: string; componentId?: string; names: string[]; ambiguousNames: boolean }
+export interface ChangeAnalysis {
+  state: string; against?: string; base?: string; head?: string; files: FileAnalysis[]; impact: Impact[]; filesTruncated: boolean; impactComplete: boolean;
+}
+export interface SessionRef { id: string; label: string }
+export interface Conflict {
+  kind: string; certainty: string; confidence: string; files: string[]; fileCount: number; sessions: SessionRef[]; branches: string[]; from?: string; to?: string; reasons: string[];
+}
+export interface ConflictReport { candidates: Conflict[]; missingEvidence: string[]; truncated: boolean }
+export interface ToolMetrics { tool: string; calls: number; completed: number; failed: number; open: number; measured: number; totalSeconds: number; medianSeconds?: number; p95Seconds?: number }
+export interface SessionMetrics {
+  session: SessionRef; calls: number; failed: number; retriesAfterFailure: number; turns: number; medianTurnSeconds?: number; firstAt?: string; lastAt?: string;
+  activeSeconds: number; idleSeconds: number; spanSeconds?: number;
+}
+export interface LongCall { session: SessionRef; tool?: string; startedAt: string; seconds: number; failed: boolean }
+export interface MetricsCoverage { events: number; withoutTime: number; unpaired: number; clockAnomalies: number; sourceGaps: number; truncated: boolean }
+export interface Metrics { tools: ToolMetrics[]; sessions: SessionMetrics[]; longest: LongCall[]; coverage: MetricsCoverage }
+export interface Evidence {
+  sequence: number; id: string; recordedAt: string; kind: string; state: string; provenance: string; commit: string; source: string; reference: string; subject: string;
+  taskId?: string; attempt: number; author?: string; artifactSha256?: string; occurredAt?: string; url?: string;
+}
+export interface EvidencePage { intact: boolean; total: number; firstBadSequence?: number; items: Evidence[]; next?: number }
+export interface GateFinding { code: string; subject: string; effect: string; receipt?: number }
+export interface Gate { outcome: string; commit: string; taskId?: string; findings: GateFinding[] }
+export interface CoordinatedTask {
+  id: string; title: string; scope: string[]; state: string; revision: number; lease?: { agent: string; acquiredAt: string; expiresAt: string }; updatedAt: string;
+}
+export interface TaskHandoff {
+  id: string; taskId: string; taskRevision: number; state: string; offeredAt: string; from: string; commit: string; receipts: number[]; blockers: string[]; nextAction: string;
+  acceptedBy?: string; acceptedAt?: string;
+}
+export interface Proposal {
+  id: string; taskId: string; state: string; agent: string; kind: string; target: string; reason: string; preview: string; proposedAt: string; approvalExpiresAt?: string; result?: string;
+}
+export interface Audit { sequence: number; at: string; event: string; subject: string; actor: string; detail?: string }
+export interface Coordination { tasks: CoordinatedTask[]; handoffs: TaskHandoff[]; proposals: Proposal[]; allowedActions: string[]; audit: Audit[]; auditIntact: boolean }

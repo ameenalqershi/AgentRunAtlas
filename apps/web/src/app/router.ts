@@ -4,7 +4,7 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 if (typeof window !== 'undefined') window.addEventListener('popstate', notify);
 
-export const TABS = ['sessions', 'map', 'files', 'repository'] as const;
+export const TABS = ['sessions', 'tasks', 'map', 'files', 'insights', 'repository'] as const;
 export type Tab = (typeof TABS)[number];
 export type Route =
   | { page: 'projects' }
