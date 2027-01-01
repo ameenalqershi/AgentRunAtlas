@@ -44,6 +44,20 @@ public sealed class ClaudeSourceCatalog : IDisposable
         key = HMACSHA256.HashData(ownerKey, "atlas-claude-catalog-v1"u8);
     }
 
+    /// <summary>Session key that this catalog reports for a native Claude session identifier, so that
+    /// another authorized feed (hooks) describes the same session.</summary>
+    public static SessionKey SessionIdentity(AtlasId device, AtlasId project, Guid nativeSession, ReadOnlySpan<byte> ownerKey)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(project);
+        if (nativeSession == Guid.Empty || ownerKey.Length != 32)
+            throw new ArgumentException("Native session and owner key required.");
+        var catalogKey = HMACSHA256.HashData(ownerKey, "atlas-claude-catalog-v1"u8);
+        try
+        { return new(device, project, AgentProvider.ClaudeCode, Id(catalogKey, device, project, "session", nativeSession.ToString("D"))); }
+        finally { CryptographicOperations.ZeroMemory(catalogKey); }
+    }
+
     public ClaudeDiscovery Discover()
     {
         lock (gate)
@@ -126,7 +140,8 @@ public sealed class ClaudeSourceCatalog : IDisposable
         }
     }
     private Entry Get(AtlasId id) => entries.TryGetValue(id, out var entry) ? entry : throw new UnauthorizedAccessException("Source not discovered in this catalog.");
-    private AtlasId Id(string kind, string value)
+    private AtlasId Id(string kind, string value) => Id(key, device, project, kind, value);
+    private static AtlasId Id(byte[] key, AtlasId device, AtlasId project, string kind, string value)
     {
         var bytes = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes($"{device}|{project}|{kind}|{value}"));
         return new(new Guid(bytes.AsSpan(0, 16)));

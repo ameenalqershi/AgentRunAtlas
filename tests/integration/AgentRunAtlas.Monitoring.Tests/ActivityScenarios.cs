@@ -64,7 +64,7 @@ public sealed partial class StoreScenarios
         Assert.Empty(store.ReadActivity(snapshot.Sequence).Entries);
         store.Apply(new(session, feed, 1, 2, [new(Id(), MonitorSignal.TurnCompleted, Now, TurnId: turn)]), Now);
         var next = store.ReadActivity(snapshot.Sequence);
-        Assert.Equal(MonitorSignal.TurnCompleted, Assert.Single(next.Entries).Activity.Signal);
+        Assert.Equal(MonitorSignal.TurnCompleted, Assert.Single(next.Entries).Activity.Event.Signal);
         Assert.Equal(3, next.Next);
         Assert.Equal([1, 3], store.ReadActivity(0, session: session).Entries.Select(e => e.Sequence));
         Assert.Equal(1, store.ReadActivity(0, limit: 1).Next);

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../AgentRunAtlas.Api/AgentRunAtlas.Api.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Monitoring/AgentRunAtlas.Monitoring.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Planning/AgentRunAtlas.Planning.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.FileSystem/AgentRunAtlas.FileSystem.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Git/AgentRunAtlas.Git.csproj" />
+    <ProjectReference Include="../AgentRunAtlas.Graph/AgentRunAtlas.Graph.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentRunAtlas.Host.Tests" />
+  </ItemGroup>
+</Project>

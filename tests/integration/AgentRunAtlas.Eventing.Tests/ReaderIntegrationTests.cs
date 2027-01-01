@@ -3,8 +3,8 @@ using AgentRunAtlas.Application;
 using AgentRunAtlas.Contracts;
 using AgentRunAtlas.Domain;
 using AgentRunAtlas.Runtime.LogReading;
-using AgentRunAtlas.Storage;
 using AgentRunAtlas.Security;
+using AgentRunAtlas.Storage;
 
 namespace AgentRunAtlas.Eventing.Tests;
 

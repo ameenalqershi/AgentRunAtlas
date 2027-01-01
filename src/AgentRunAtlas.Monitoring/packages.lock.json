@@ -78,6 +78,16 @@
           "Microsoft.Data.Sqlite": "[10.0.16, )"
         }
       },
+      "agentrunatlas.providers.generic": {
+        "type": "Project",
+        "dependencies": {
+          "AgentRunAtlas.Domain": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Providers.Claude": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Runtime": "[0.6.0-preview.1, )",
+          "AgentRunAtlas.Security": "[0.6.0-preview.1, )",
+          "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
       "agentrunatlas.runtime": {
         "type": "Project",
         "dependencies": {

@@ -1,9 +1,9 @@
-using AgentRunAtlas.Domain;
-using AgentRunAtlas.Security;
+using System.Net;
 using AgentRunAtlas.Application;
 using AgentRunAtlas.Contracts;
+using AgentRunAtlas.Domain;
+using AgentRunAtlas.Security;
 using Microsoft.AspNetCore.Http;
-using System.Net;
 
 namespace AgentRunAtlas.Security.Tests;
 

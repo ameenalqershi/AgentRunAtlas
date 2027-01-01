@@ -1,5 +1,5 @@
-using System.Xml.Linq;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 if (args.Length == 2 && args[0] == "--self-test") return SelfTest(args[1]);
 if (args.Length != 1 || !Directory.Exists(args[0]))

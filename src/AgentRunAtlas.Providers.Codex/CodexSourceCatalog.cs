@@ -87,6 +87,9 @@ public sealed class CodexSourceCatalog : IDisposable
                                 var generation = adapter.Identity("source", FormattableString.Invariant(
                                     $"{relative}|{identity.Inode}|{identity.DeviceMajor}|{identity.DeviceMinor}|{Convert.ToHexString(SHA256.HashData(header))}"));
                                 var result = adapter.Read(header, generation, 0);
+                                // A rollout of another project is normal, not a discovery failure.
+                                if (result.Effects.Any(x => x.Kind == CodexEffectKind.ScopeUnavailable))
+                                    continue;
                                 if (result.Status != CodexRowStatus.Accepted || !result.Effects.Any(x => x.Kind == CodexEffectKind.SessionStarted))
                                     throw new InvalidDataException("Session metadata rejected.");
                                 // Store only a digest; never retain metadata payloads in the catalog.
@@ -144,10 +147,12 @@ public sealed class CodexSourceCatalog : IDisposable
     private Entry Get(AtlasId id) => entries.TryGetValue(id, out var entry) ? entry : throw new UnauthorizedAccessException("Source not discovered.");
     private static byte[] ReadHeader(Stream stream)
     {
-        var buffer = new byte[CodexAdapter.MaxRowBytes + 1];
+        var buffer = new byte[16 * 1024];
         int length = 0;
-        while (length < buffer.Length)
+        while (length <= CodexAdapter.MaxRowBytes)
         {
+            if (length == buffer.Length)
+                Array.Resize(ref buffer, Math.Min(buffer.Length * 4, CodexAdapter.MaxRowBytes + 1));
             int count = stream.Read(buffer.AsSpan(length, Math.Min(4096, buffer.Length - length)));
             if (count == 0)
                 break;

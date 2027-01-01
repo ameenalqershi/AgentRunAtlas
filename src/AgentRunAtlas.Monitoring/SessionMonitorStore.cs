@@ -11,8 +11,7 @@ public sealed record MonitorPage(SessionKey Session, AtlasId Feed, long After, l
     IReadOnlyList<MonitorEvent> Events);
 public enum MonitorCommit { Applied, Replayed }
 /// <summary>One committed observation in project-wide order. Metadata only.</summary>
-public sealed record MonitorActivity(SessionKey Session, MonitorSignal Signal, DateTimeOffset? SourceAt,
-    DateTimeOffset ObservedAt, bool Historical, AtlasId? CallId = null, string? Tool = null, IReadOnlyList<AtlasId>? Paths = null);
+public sealed record MonitorActivity(SessionKey Session, AtlasId Feed, MonitorEvent Event, DateTimeOffset ObservedAt, bool Historical);
 public sealed record MonitorActivityEntry(long Sequence, MonitorActivity Activity);
 /// <summary>A reader whose position is below <paramref name="Floor"/> missed compacted rows and must
 /// reload a snapshot instead of continuing.</summary>
@@ -131,7 +130,7 @@ public sealed class SessionMonitorStore : IDisposable
                 var payload = (byte[])row.GetValue(3);
                 Authenticate((byte[])row.GetValue(4), Tag(row.GetString(1), "activity", payload));
                 var activity = JsonSerializer.Deserialize<MonitorActivity>(payload) ?? throw new InvalidDataException("Missing monitor activity.");
-                if (Scope(activity.Session) != row.GetString(1) || !Enum.IsDefined(activity.Signal))
+                if (Scope(activity.Session) != row.GetString(1) || activity.Feed is null || activity.Event?.Id is null || !Enum.IsDefined(activity.Event.Signal))
                     throw new InvalidDataException("Invalid monitor activity scope.");
                 entries.Add(new(row.GetInt64(0), activity));
             }
@@ -218,8 +217,8 @@ public sealed class SessionMonitorStore : IDisposable
                 using var remember = Command(db, tx, "INSERT INTO monitor_seen VALUES($s,$i,$d)",
                     ("$s", scope), ("$i", observation.Id.ToString()), ("$d", fingerprint));
                 remember.ExecuteNonQuery();
-                var activity = JsonSerializer.SerializeToUtf8Bytes(new MonitorActivity(page.Session, observation.Signal,
-                    observation.SourceAt, observedAt, historical, observation.CallId, observation.Tool, observation.Paths));
+                var activity = JsonSerializer.SerializeToUtf8Bytes(new MonitorActivity(page.Session, page.Feed, observation,
+                    observedAt, historical));
                 if (activity.Length > MaxActivityPayload)
                     throw new InvalidOperationException("Monitor activity payload exceeds its budget.");
                 using var record = Command(db, tx, "INSERT INTO monitor_activity(scope,payload,mac) VALUES($s,$p,$m)",

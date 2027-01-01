@@ -3,6 +3,7 @@ using System.Text;
 using AgentRunAtlas.Domain;
 using AgentRunAtlas.Providers.Claude;
 using AgentRunAtlas.Providers.Codex;
+using AgentRunAtlas.Providers.Generic;
 using AgentRunAtlas.Runtime.Monitoring;
 
 namespace AgentRunAtlas.Monitoring;
@@ -18,6 +19,7 @@ public abstract class CommittedProviderFeed
 
     public static CommittedProviderFeed Codex(CodexJournal journal) => new CodexFeed(journal);
     public static CommittedProviderFeed Claude(ClaudeJournal journal) => new ClaudeFeed(journal);
+    public static CommittedProviderFeed Generic(IngressJournal journal, SessionKey session) => new IngressFeed(journal, session);
 
     private sealed class CodexFeed(CodexJournal journal) : CommittedProviderFeed
     {
@@ -49,6 +51,17 @@ public abstract class CommittedProviderFeed
         }, e.At, TurnId: e.TurnId, CallId: e.CallId,
             Parent: Link(e.ParentSessionId), ForkedFrom: Link(e.ForkedFromSessionId), Tool: e.Tool, Paths: e.Paths);
         private SessionKey? Link(AtlasId? id) => id is null ? null : new(Session.DeviceId, Session.ProjectId, Session.Provider, id);
+    }
+
+    private sealed class IngressFeed(IngressJournal journal, SessionKey session) : CommittedProviderFeed
+    {
+        public override SessionKey Session => session;
+        public override AtlasId Id { get; } = Identity("ingress|" + journal.SourceBinding);
+        public override MonitorPage? Read(long after)
+        {
+            var page = journal.ReadCommitted(session, after);
+            return page.Next == after ? null : new(Session, Id, after, page.Next, page.Events);
+        }
     }
 
     private sealed class ClaudeFeed(ClaudeJournal journal) : CommittedProviderFeed
@@ -91,8 +104,11 @@ public abstract class CommittedProviderFeed
             ClaudeEffectKind.SubagentUnknown => MonitorSignal.SubagentUnknown,
             ClaudeEffectKind.ScopeUnavailable => MonitorSignal.ScopeLost,
             ClaudeEffectKind.SourceGap => MonitorSignal.SourceGap,
+            ClaudeEffectKind.TaskSnapshot => MonitorSignal.TaskSnapshot,
+            ClaudeEffectKind.TaskReported => MonitorSignal.TaskReported,
             _ => MonitorSignal.Unknown
-        }, e.At, TurnId: e.Kind == ClaudeEffectKind.TurnStarted ? e.Id : null, CallId: e.CallId, InferredTurn: true, Tool: e.Tool, Paths: e.Paths);
+        }, e.At, TurnId: e.Kind == ClaudeEffectKind.TurnStarted ? e.Id : null, CallId: e.CallId, InferredTurn: true, Tool: e.Tool, Paths: e.Paths,
+            TaskId: e.TaskId, TaskStatus: e.TaskStatus is { } status ? (ReportedTaskStatus)(int)status : null);
     }
 }
 

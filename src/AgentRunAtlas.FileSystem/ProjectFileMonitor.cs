@@ -47,6 +47,15 @@ public sealed class ProjectFileMonitor : IDisposable
     }
 
     public bool NeedsRefresh => Volatile.Read(ref dirty) != 0;
+    /// <summary>Files of the last complete scan in ordinal path order, or null before one exists.</summary>
+    public IReadOnlyList<ObservedFile>? ReadFiles()
+    {
+        lock (gate)
+            return prior?.Files.Select(f => new ObservedFile(f.Key, f.Value.Length,
+                // The Linux scanner counts ticks from the Unix epoch; the portable one uses .NET ticks.
+                new(f.Value.LastWriteTicks + (native is null ? 0 : DateTime.UnixEpoch.Ticks), TimeSpan.Zero)))
+                .OrderBy(f => f.RelativePath, StringComparer.Ordinal).ToArray();
+    }
     public int WatchCount { get { lock (gate) return watchers.Count; } }
 
     /// <summary>Overflow/errors trigger full reconciliation. No queued filenames or raw events.</summary>
@@ -86,48 +95,51 @@ public sealed class ProjectFileMonitor : IDisposable
             }
             if (recovering || native is not null)
                 ClearWatchers();
-            bool nativeHints = true;
-            try
-            {
-                foreach (var key in watchers.Keys.Where(x => !next.Directories.Contains(x)).ToArray())
-                { watchers[key].Dispose(); watchers.Remove(key); if (pins.Remove(key, out var pin)) pin.Dispose(); }
-                foreach (var relative in next.Directories.OrderBy(x => x, StringComparer.Ordinal))
-                {
-                    if (watchers.ContainsKey(relative))
-                        continue;
-                    if (watchers.Count >= policy.DirectoryBudget)
-                        throw new IOException("Watch budget exceeded.");
-                    var full = relative.Length == 0 ? root : Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
-                    MetadataScanner.CheckRoot(full);
-                    var pinned = native?.PinDirectory(relative);
-                    FileSystemWatcher watcher;
-                    try
-                    { watcher = createWatcher(pinned is null ? full : LinuxDirectoryIdentity.HandlePath(pinned)); }
-                    catch { pinned?.Dispose(); throw; }
-                    try
-                    {
-                        watcher.IncludeSubdirectories = false;
-                        watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size;
-                        watcher.InternalBufferSize = 8192;
-                        watcher.Created += Hint;
-                        watcher.Changed += Hint;
-                        watcher.Deleted += Hint;
-                        watcher.Renamed += RenameHint;
-                        watcher.Error += ErrorHint;
-                        startWatcher(watcher);
-                        watchers.Add(relative, watcher);
-                        if (pinned is not null)
-                            pins.Add(relative, pinned);
-                    }
-                    catch { watcher.Dispose(); pinned?.Dispose(); throw; }
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
-            {
+            bool nativeHints = next.Directories.Count <= policy.WatcherBudget;
+            if (!nativeHints)
                 ClearWatchers();
-                nativeHints = false;
-                Interlocked.Exchange(ref dirty, 1);
-            }
+            else
+                try
+                {
+                    foreach (var key in watchers.Keys.Where(x => !next.Directories.Contains(x)).ToArray())
+                    { watchers[key].Dispose(); watchers.Remove(key); if (pins.Remove(key, out var pin)) pin.Dispose(); }
+                    foreach (var relative in next.Directories.OrderBy(x => x, StringComparer.Ordinal))
+                    {
+                        if (watchers.ContainsKey(relative))
+                            continue;
+                        if (watchers.Count >= policy.DirectoryBudget)
+                            throw new IOException("Watch budget exceeded.");
+                        var full = relative.Length == 0 ? root : Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+                        MetadataScanner.CheckRoot(full);
+                        var pinned = native?.PinDirectory(relative);
+                        FileSystemWatcher watcher;
+                        try
+                        { watcher = createWatcher(pinned is null ? full : LinuxDirectoryIdentity.HandlePath(pinned)); }
+                        catch { pinned?.Dispose(); throw; }
+                        try
+                        {
+                            watcher.IncludeSubdirectories = false;
+                            watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size;
+                            watcher.InternalBufferSize = 8192;
+                            watcher.Created += Hint;
+                            watcher.Changed += Hint;
+                            watcher.Deleted += Hint;
+                            watcher.Renamed += RenameHint;
+                            watcher.Error += ErrorHint;
+                            startWatcher(watcher);
+                            watchers.Add(relative, watcher);
+                            if (pinned is not null)
+                                pins.Add(relative, pinned);
+                        }
+                        catch { watcher.Dispose(); pinned?.Dispose(); throw; }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
+                {
+                    ClearWatchers();
+                    nativeHints = false;
+                    Interlocked.Exchange(ref dirty, 1);
+                }
             // Re-scan after installing hints. A topology change during registration
             // invalidates this attempt; do not report an incomplete delta.
             try

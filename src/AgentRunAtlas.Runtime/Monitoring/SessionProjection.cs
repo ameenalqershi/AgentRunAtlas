@@ -6,12 +6,15 @@ public enum ObservedSessionStatus { Discovered, Active, Idle, Unknown, Ended }
 public enum ObservedWorkStatus { Unknown, Running, Waiting, Completed, Failed, Interrupted, Ended }
 public enum MonitoredWorkKind { Run, Turn, Tool, Subagent }
 public enum ObservationFreshness { Current, Historical, Stale, ClockUncertain }
+public enum ReportedTaskStatus { Pending, InProgress, Completed, Deleted }
+public sealed record ReportedTask(AtlasId Id, ReportedTaskStatus Status);
 public enum MonitorSignal
 {
     SessionObserved, SessionResumed, SessionEnded, ContextObserved,
     RunStarted, RunCompleted, RunFailed, TurnStarted, TurnCompleted, TurnFailed, TurnInterrupted, TurnStopped,
     ToolStarted, ToolCompleted, ToolFailed, ToolUnknown,
-    SubagentStarted, SubagentDetached, SubagentEnded, SubagentUnknown, ScopeLost, SourceGap, Unknown, AttentionRequested
+    SubagentStarted, SubagentDetached, SubagentEnded, SubagentUnknown, ScopeLost, SourceGap, Unknown, AttentionRequested,
+    TaskSnapshot, TaskReported
 }
 
 /// <summary>Normalized metadata from a committed provider receipt, never a raw payload.
@@ -19,7 +22,8 @@ public enum MonitorSignal
 public sealed record MonitorEvent(AtlasId Id, MonitorSignal Signal, DateTimeOffset? SourceAt = null,
     AtlasId? RunId = null, AtlasId? TurnId = null, AtlasId? CallId = null,
     SessionKey? Parent = null, SessionKey? ForkedFrom = null, bool InferredTurn = false,
-    string? Tool = null, IReadOnlyList<AtlasId>? Paths = null);
+    string? Tool = null, IReadOnlyList<AtlasId>? Paths = null, AtlasId? TaskId = null,
+    ReportedTaskStatus? TaskStatus = null);
 public sealed record MonitoredWork(MonitoredWorkKind Kind, AtlasId Id, ObservedWorkStatus ReportedStatus,
     AtlasId? RunId, AtlasId? TurnId, DateTimeOffset? SourceAt, DateTimeOffset ObservedAt,
     bool Detached = false, bool InferredIdentity = false, bool TerminalSeen = false, DateTimeOffset? LastActivityAt = null,
@@ -33,6 +37,8 @@ public sealed record SessionProjectionState(SessionKey Session, ObservedSessionS
     public long CompactedWork { get; init; }
     /// <summary>The provider reported that it waits for the person. Any later work clears it.</summary>
     public bool NeedsAttention { get; init; }
+    /// <summary>Agent task list as reported by confirmed tool results. Titles are never kept.</summary>
+    public IReadOnlyList<ReportedTask> Tasks { get; init; } = [];
     public static SessionProjectionState Discovered(SessionKey session) =>
         new(session, ObservedSessionStatus.Discovered, null, null, null, null, null, null, null, null, 0, []);
 }
@@ -43,13 +49,14 @@ public sealed record SessionMonitorView(SessionKey Session, ObservedSessionStatu
     public EvidenceKind Evidence => EvidenceKind.Reported;
     public long CompactedWork { get; init; }
     public bool NeedsAttention { get; init; }
+    public IReadOnlyList<ReportedTask> Tasks { get; init; } = [];
 }
 
 /// <summary>Pure, bounded projection. Persistence must deduplicate event IDs and commit
 /// this state with its consumer cursor. Provider time never drives host inactivity time.</summary>
 public static class SessionProjection
 {
-    public const int MaxWorkItems = 512;
+    public const int MaxWorkItems = 512, MaxTasks = 256;
     public static SessionProjectionState Apply(SessionProjectionState state, AtlasId feed, MonitorEvent observation,
         DateTimeOffset observedAt, bool historical = false)
     {
@@ -178,6 +185,22 @@ public static class SessionProjection
                     foreach (var pair in work.Where(w => !Terminal(w.Value.ReportedStatus)).ToArray())
                         work[pair.Key] = pair.Value with { ReportedStatus = ObservedWorkStatus.Unknown };
                     break;
+                case MonitorSignal.TaskSnapshot:
+                    next = next with { Tasks = [] };
+                    break;
+                case MonitorSignal.TaskReported:
+                    if (observation.TaskId is null || observation.TaskStatus is not { } reported || !Enum.IsDefined(reported))
+                        throw new ArgumentException("Task observation requires an identity and a status.");
+                    var others = state.Tasks.Where(t => t.Id != observation.TaskId).ToList();
+                    if (reported != ReportedTaskStatus.Deleted)
+                    {
+                        // A list beyond the bound is no longer a faithful count, so start it again.
+                        if (others.Count >= MaxTasks)
+                            others.Clear();
+                        others.Add(new(observation.TaskId, reported));
+                    }
+                    next = next with { Tasks = others.OrderBy(t => t.Id.Value).ToArray() };
+                    break;
                 case MonitorSignal.AttentionRequested:
                     next = next with { NeedsAttention = true };
                     break;
@@ -215,7 +238,7 @@ public static class SessionProjection
                 now >= w.ObservedAt && now - activity < staleAfter
                 ? w.ReportedStatus : ObservedWorkStatus.Unknown)).ToArray();
         return new(state.Session, status, freshness, state.Parent, state.ForkedFrom, state.LastActivityAt, state.LateEvents, work)
-        { CompactedWork = state.CompactedWork, NeedsAttention = state.NeedsAttention && current };
+        { CompactedWork = state.CompactedWork, NeedsAttention = state.NeedsAttention && current, Tasks = state.Tasks };
     }
 
     private static bool Active(MonitoredWork work) => !work.Detached && work.ReportedStatus is ObservedWorkStatus.Running or ObservedWorkStatus.Waiting;
